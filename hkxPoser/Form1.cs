@@ -200,13 +200,10 @@ namespace hkxPoser
                         return true;
                     }
                     break;
-                case Keys.V: // 대화하기
+                case Keys.V: // Paste pose to frame + inbetween (Bezier)
                     if ((keyData & Keys.Control) != 0)
                     {
-                        viewer.importPoseFrame(trackBar1.Value);
-                        viewer.makeToAnimationBezier(trackBar1.Value);
-                        viewer.SetStartFrame(trackBar1.Value);
-                        this.StartFrameLabel.Text = "StartFrame:" + trackBar1.Value;
+                        ImportFrameAndInbetween();
                         return true;
                     }
                     break;
@@ -220,8 +217,16 @@ namespace hkxPoser
 
         private void importFrameCtrlVToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            viewer.importPoseFrame(trackBar1.Value);
-            viewer.makeToAnimation(trackBar1.Value);
+            ImportFrameAndInbetween();
+        }
+
+        /// Ctrl+V and Animation > ImportFrame: paste the exported pose to the current frame,
+        /// then inbetween from StartFrame with Bezier (ease in/out). Both used to differ (Bezier / Linear).
+        private void ImportFrameAndInbetween()
+        {
+            if (!viewer.importPoseFrame(trackBar1.Value))
+                return;
+            viewer.makeToAnimationBezier(trackBar1.Value);
             viewer.SetStartFrame(trackBar1.Value);
             this.StartFrameLabel.Text = "StartFrame:" + trackBar1.Value;
         }
