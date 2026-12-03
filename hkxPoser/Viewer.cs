@@ -339,7 +339,8 @@ namespace hkxPoser
                 pose1[startFrame + i - toFrame - 1] = anim.pose[i];
             }
             anim.numOriginalFrames = pose1.Length;
-            anim.duration = anim.duration * ((float)(anim.pose.Length - length) / (float)(anim.pose.Length));
+            // keep the time per frame: scale by remaining frames (was: by deleted frames)
+            anim.duration = anim.duration * ((float)length / (float)anim.pose.Length);
             anim.pose = pose1;
             if (LoadAnimationEvent != null)
                 LoadAnimationEvent(this, EventArgs.Empty);
