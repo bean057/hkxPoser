@@ -197,9 +197,9 @@ namespace hkxPoser
 
         public void AssignAnimationPose(int idx)
         {
-            if (anim.numOriginalFrames > 1)
-                // loop animation. not pose.
-                idx %= anim.numOriginalFrames - 1;
+            // Show the frame that is actually edited. (Was idx %= N-1, which showed frame 0
+            // for the last frame of loop animations.)
+            idx = System.Math.Max(0, System.Math.Min(idx, anim.pose.Length - 1));
             hkaPose pose = anim.pose[idx];
             int nbones = System.Math.Min(skeleton.bones.Length, pose.transforms.Length);
             for (int i = 0; i < nbones; i++)
