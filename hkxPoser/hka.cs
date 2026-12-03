@@ -542,22 +542,20 @@ public class hkaAnimation
 
         int numAnnotationTracks = reader.ReadInt32();
         //Console.WriteLine("numAnnotationTracks: {0} ", numAnnotationTracks);
+        // numAnnotationTracks can be 0 (e.g. animations with float tracks).
+        // Annotations of every track are collected; Write() puts them all on track 0.
+        var annotationList = new List<Annotation>();
+        for (int x = 0; x < numAnnotationTracks; x++)
         {
             int numAnnotations = reader.ReadInt32();
-            //Console.WriteLine("numAnnotations: {0} ", numAnnotations);
-
-            this.annotations = new Annotation[numAnnotations];
             for (int i = 0; i < numAnnotations; i++)
             {
-                this.annotations[i] = new Annotation();
-                this.annotations[i].Read(reader);
+                Annotation annotation = new Annotation();
+                annotation.Read(reader);
+                annotationList.Add(annotation);
             }
         }
-        for (int x = 1; x < numAnnotationTracks; x++)
-        {
-            int numAnnotations = reader.ReadInt32();
-            //Console.WriteLine("numAnnotations: {0} ", numAnnotations);
-        }
+        this.annotations = annotationList.ToArray();
 #if false
         byte hasExtractedMotion = reader.ReadByte();
         //Console.WriteLine("hasExtractedMotion: {0} ", hasExtractedMotion);
