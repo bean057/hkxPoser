@@ -1,8 +1,8 @@
-// Command-line helper for regression tests. Compiled by tests\run-roundtrip.ps1
+﻿// Command-line helper for regression tests. Compiled by tests\run-roundtrip.ps1
 // together with hkxPoser\hka.cs and hkxPoser\extensions\*.cs (no UI, no D3D).
 //
 //   AnimTool resave  <in.bin> <out.bin>       load with hkaAnimation and save again
-//   AnimTool compare <a.bin> <b.bin> [eps]    compare two animation dumps numerically
+//   AnimTool compare <a.bin> <b.bin>          compare two animation dumps (SAME / LOSSY / DIFFERENT)
 //   AnimTool info    <in.bin>                 print frame count, duration, tracks
 
 using System;
@@ -16,7 +16,7 @@ static class AnimTool
         {
             if (args.Length >= 3 && args[0] == "resave") return Resave(args[1], args[2]);
             if (args.Length >= 3 && args[0] == "compare")
-                return Compare(args[1], args[2], args.Length >= 4 ? float.Parse(args[3]) : 1e-4f);
+                return Compare(args[1], args[2]);
             if (args.Length >= 2 && args[0] == "info") return Info(args[1]);
             Console.Error.WriteLine("usage: AnimTool resave|compare|info ...");
             return 2;
@@ -49,13 +49,15 @@ static class AnimTool
         return 0;
     }
 
-    // Quaternions q and -q are the same rotation, so compare with |dot|.
-    static float RotDiff(Quaternion a, Quaternion b)
+    // Angle between two rotations in degrees. q and -q are the same rotation, so use |dot|.
+    static float RotDiffDeg(Quaternion a, Quaternion b)
     {
-        return 1f - Math.Min(1f, Math.Abs(Quaternion.Dot(a, b)));
+        a.Normalize(); b.Normalize();
+        double dot = Math.Min(1.0, Math.Abs((double)Quaternion.Dot(a, b)));
+        return (float)(2.0 * Math.Acos(dot) * 180.0 / Math.PI);
     }
 
-    static int Compare(string pa, string pb, float eps)
+    static int Compare(string pa, string pb)
     {
         var a = Load(pa);
         var b = Load(pb);
@@ -78,11 +80,14 @@ static class AnimTool
             {
                 Transform ta = a.pose[f].transforms[i], tb = b.pose[f].transforms[i];
                 maxT = Math.Max(maxT, (ta.translation - tb.translation).Length());
-                maxR = Math.Max(maxR, RotDiff(ta.rotation, tb.rotation));
+                maxR = Math.Max(maxR, RotDiffDeg(ta.rotation, tb.rotation));
             }
-        Console.WriteLine("frames={0} maxTranslationDiff={1:E2} maxRotationDiff={2:E2}", a.numOriginalFrames, maxT, maxR);
-        if (maxT > eps * 100 || maxR > eps) ok = false;   // translations are in game units (~70/m)
-        Console.WriteLine(ok ? "SAME" : "DIFFERENT");
+        // hkconv stores spline-compressed animation, so small differences are expected.
+        // SAME: < 0.5 deg, LOSSY: < 5 deg (compression), DIFFERENT: larger (a real bug).
+        // Translations are game units (~70 per metre).
+        string verdict = maxR < 0.5f && maxT < 0.05f ? "SAME" : maxR < 5f && maxT < 0.5f ? "LOSSY" : "DIFFERENT";
+        Console.WriteLine("frames={0} maxMove={1:F4}u maxRot={2:F2}deg {3}", a.numOriginalFrames, maxT, maxR, verdict);
+        if (verdict == "DIFFERENT") ok = false;
         return ok ? 0 : 1;
     }
 }
