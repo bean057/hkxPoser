@@ -286,7 +286,6 @@ namespace hkxPoser
 
             hkaPose pose = anim.pose[startFrame];
             hkaPose toPose = anim.pose[toFrame];
-            float curveStrength = 0.1f;
             int nbones = System.Math.Min(skeleton.bones.Length, pose.transforms.Length);
             for (int i = 0; i < nbones; i++)
             {
@@ -376,6 +375,7 @@ namespace hkxPoser
                         Path.Combine(Application.StartupPath, @"bin\hkdump-bin.exe"),
                         EscapeFileName(hctout_file) + " -o " + EscapeFileName(raw_file));
                 info.UseShellExecute = false;
+                info.WorkingDirectory = Application.StartupPath; // hct.exe needs win32.hko here
                 info.RedirectStandardOutput = true;
 
                 Process process = Process.Start(info);
@@ -405,6 +405,7 @@ namespace hkxPoser
                         Path.Combine(Application.StartupPath, @"bin\hct.exe"),
                         EscapeFileName(source_file) + " -o " + EscapeFileName(hctout_file));
                 info.UseShellExecute = false;
+                info.WorkingDirectory = Application.StartupPath; // hct.exe needs win32.hko here
                 info.RedirectStandardOutput = true;
 
                 Process process = Process.Start(info);
@@ -443,6 +444,7 @@ namespace hkxPoser
                     Path.Combine(Application.StartupPath, @"bin\hkconv.exe"),
                     EscapeFileName(raw_file) + " -o " + EscapeFileName(dest_file));
             info.UseShellExecute = false;
+            info.WorkingDirectory = Application.StartupPath;
             info.RedirectStandardOutput = true;
 
             Process process = Process.Start(info);
@@ -870,9 +872,9 @@ namespace hkxPoser
                 anim.pose[frame].transforms[i] = pose.transforms[i];
                 skeleton.bones[i].local = pose.transforms[i];
             }
+            return true;
         }
 
-            return true;
         public void Dispose()
         {
             System.Console.WriteLine("Viewer.Dispose");
