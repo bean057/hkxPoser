@@ -670,41 +670,64 @@ namespace hkxPoser
             bone.patch.axisRotation *= Quaternion.RotationAxis(axis, angle);
         }
 
+        // Pose / clip "clipboard" files. Fixed under <exe>\tmp\ (were relative to the current directory).
+        static string PoseClipboardPath { get { return Path.Combine(Application.StartupPath, @"tmp\pose_temp.dat"); } }
+        static string ClipClipboardPath { get { return Path.Combine(Application.StartupPath, @"tmp\anime_temp.dat"); } }
+
+        static BinaryWriter CreateClipboard(string path)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            return new BinaryWriter(new FileStream(path, FileMode.Create));
+        }
+
+        /// Opens a clipboard file, or shows a message and returns null if nothing was exported yet.
+        static BinaryReader OpenClipboard(string path, string what)
+        {
+            if (!File.Exists(path))
+            {
+                MessageBox.Show(string.Format("No {0} has been exported yet.\n({1})", what, path), "hkxPoser",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return null;
+            }
+            return new BinaryReader(new FileStream(path, FileMode.Open, FileAccess.Read));
+        }
+
         public void exportPose(int idx)
         {
             hkaPose pose = anim.pose[idx];
-            BinaryWriter bw = new BinaryWriter(new FileStream("pose_temp.dat", FileMode.Create));
-            pose.WriteExport(bw);
-            bw.Close();
-            Console.WriteLine("pose.transforms.Length {0}, floats.Length: {1}", pose.transforms.Length, pose.floats.Length);
-            int nbones = System.Math.Min(skeleton.bones.Length, pose.transforms.Length);
-            for (int i = 0; i < nbones; i++)
-            {
-                skeleton.bones[i].local = pose.transforms[i];
-                Console.WriteLine(skeleton.bones[i].name);
-                skeleton.bones[i].local.Dump();
-            }
-            bw.Close();
+            using (BinaryWriter bw = CreateClipboard(PoseClipboardPath))
+                pose.WriteExport(bw);
         }
 
         public void exportAnimation(int idx)
         {
-         
-            BinaryWriter bw = new BinaryWriter(new FileStream("anime_temp.dat", FileMode.Create));
-            anim.Write(bw,startFrame, idx);
-            //pose.WriteExport(bw);
-            bw.Close();
-            Console.WriteLine("pose.transforms.Length {0}, floats.Length: {1}", anim.numTransforms, anim.numFloats);
+            if (startFrame > idx)
+            {
+                MessageBox.Show("StartFrame is after the current frame.", "hkxPoser", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            using (BinaryWriter bw = CreateClipboard(ClipClipboardPath))
+                anim.Write(bw, startFrame, idx);
         }
 
         public void importAnimation(int idx)
         {
             hkaAnimation hkaTemp = new hkaAnimation();
 
-
-            BinaryReader br = new BinaryReader(new FileStream("anime_temp.dat", FileMode.Open));
-            hkaTemp.Read(br);
-            Console.WriteLine("anime.transforms.Length {0}, floats.Length: {1}", hkaTemp.numTransforms, anim.numFloats);
+            using (BinaryReader br = OpenClipboard(ClipClipboardPath, "animation clip"))
+            {
+                if (br == null)
+                    return;
+                hkaTemp.Read(br);
+            }
+            if (hkaTemp.numTransforms != anim.numTransforms || hkaTemp.numFloats != anim.numFloats)
+            {
+                MessageBox.Show(string.Format(
+                    "The exported clip has {0} bone tracks / {1} float tracks, but this animation has {2} / {3}.",
+                    hkaTemp.numTransforms, hkaTemp.numFloats, anim.numTransforms, anim.numFloats),
+                    "hkxPoser", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
 
             int length = hkaTemp.pose.Length;
             hkaPose[] newPoses = new hkaPose[length + anim.pose.Length];
@@ -728,9 +751,12 @@ namespace hkxPoser
         {
             hkaPose pose = new hkaPose();
 
-            BinaryReader br = new BinaryReader(new FileStream("pose_temp.dat", FileMode.Open));
-
-            pose.readimport(br);
+            using (BinaryReader br = OpenClipboard(PoseClipboardPath, "pose"))
+            {
+                if (br == null)
+                    return;
+                pose.readimport(br);
+            }
 
             int nbones = System.Math.Min(skeleton.bones.Length, pose.transforms.Length);
 
@@ -744,8 +770,6 @@ namespace hkxPoser
                     skeleton.bones[i].patch.translation = pose.transforms[i].translation - skeleton.bones[i].local.translation;
                 }
             }
-            br.Close();
-
         }
 
         public void processKey(Keys key)
@@ -826,13 +850,17 @@ namespace hkxPoser
         }
 
 
-        public void importPoseFrame(int frame)
+        /// Overwrites the frame with the exported pose. Returns false if there is no exported pose.
+        public bool importPoseFrame(int frame)
         {
             hkaPose pose = new hkaPose();
 
-            BinaryReader br = new BinaryReader(new FileStream("pose_temp.dat", FileMode.Open));
-
-            pose.readimport(br);
+            using (BinaryReader br = OpenClipboard(PoseClipboardPath, "pose"))
+            {
+                if (br == null)
+                    return false;
+                pose.readimport(br);
+            }
 
             int nbones = System.Math.Min(skeleton.bones.Length, pose.transforms.Length);
             nbones = System.Math.Min(anim.pose[frame].transforms.Length, nbones);
@@ -844,6 +872,7 @@ namespace hkxPoser
             }
         }
 
+            return true;
         public void Dispose()
         {
             System.Console.WriteLine("Viewer.Dispose");
