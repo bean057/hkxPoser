@@ -216,7 +216,7 @@ namespace hkxPoser
                 int nbones = System.Math.Min(skeleton.bones.Length, pose.transforms.Length);
                 for (int i = 0; i < nbones; i++)
                 {
-                    pose.transforms[i] *= skeleton.bones[i].patch;
+                    pose.transforms[i] = Transform.Compose(pose.transforms[i], skeleton.bones[i].patch);
                 }
             }
             ClearPatch();
@@ -241,9 +241,9 @@ namespace hkxPoser
             {
                 for (int frame = startFrame + 1; frame < toFrame; ++frame)
                 {
-                    if (skeleton.bones[i].patch.rotation != Quaternion.Identity || skeleton.bones[i].patch.translation != Vector3.Zero)
+                    if (!skeleton.bones[i].patch.IsIdentityPatch)
                     {
-                        Transform toTransfrom = toPose.transforms[i] * skeleton.bones[i].patch;
+                        Transform toTransfrom = Transform.Compose(toPose.transforms[i], skeleton.bones[i].patch);
                         Transform fromTransfrom = pose.transforms[i];
                         float ratio = (float)(frame - startFrame) / (float)(toFrame - startFrame);
                         Quaternion rotation = Quaternion.Slerp(fromTransfrom.rotation, toTransfrom.rotation, ratio);
@@ -263,7 +263,7 @@ namespace hkxPoser
                 nbones = System.Math.Min(skeleton.bones.Length, pose.transforms.Length);
                 for (int i = 0; i < nbones; i++)
                 {
-                    pose.transforms[i] *= skeleton.bones[i].patch;
+                    pose.transforms[i] = Transform.Compose(pose.transforms[i], skeleton.bones[i].patch);
                 }
             }
 
@@ -291,9 +291,9 @@ namespace hkxPoser
             {
                 for (int frame = startFrame + 1; frame < toFrame; ++frame)
                 {
-                    if(skeleton.bones[i].patch.rotation != Quaternion.Identity || skeleton.bones[i].patch.translation != Vector3.Zero)
+                    if (!skeleton.bones[i].patch.IsIdentityPatch)
                     {
-                        Transform toTransfrom = toPose.transforms[i] * skeleton.bones[i].patch;
+                        Transform toTransfrom = Transform.Compose(toPose.transforms[i], skeleton.bones[i].patch);
                         Transform fromTransfrom = pose.transforms[i];
                         float ratio = (float)(frame - startFrame) / (float)(toFrame - startFrame);
                         ratio = ratio * ratio * (3f - 2f * ratio); // Bezier 0.33,0, 0.66,1
@@ -312,7 +312,7 @@ namespace hkxPoser
                 nbones = System.Math.Min(skeleton.bones.Length, pose.transforms.Length);
                 for (int i = 0; i < nbones; i++)
                 {
-                    pose.transforms[i] *= skeleton.bones[i].patch;
+                    pose.transforms[i] = Transform.Compose(pose.transforms[i], skeleton.bones[i].patch);
                 }
             }
 
@@ -632,7 +632,9 @@ namespace hkxPoser
             if (bone == null)
                 return;
 
-            axis = Vector3.Transform(axis, bone.local.rotation * bone.patch.rotation);
+            // move along the bone's own (edited) axes. patch.translation is already in the local
+            // frame (Compose rotates it by local.rotation), so only the patch rotation applies here.
+            axis = Vector3.Transform(axis, bone.patch.rotation);
 
             float len = dx * 0.0125f;
             bone.patch.translation += axis * len;
@@ -669,7 +671,8 @@ namespace hkxPoser
                 return;
 
             float angle = dx * 0.01f;
-            bone.patch.axisRotation *= Quaternion.RotationAxis(axis, angle);
+            // fixed parent/world axis: apply the new rotation after the existing one
+            bone.patch.axisRotation = Quaternion.RotationAxis(axis, angle) * bone.patch.axisRotation;
         }
 
         // Pose / clip "clipboard" files. Fixed under <exe>\tmp\ (were relative to the current directory).
@@ -762,16 +765,18 @@ namespace hkxPoser
 
             int nbones = System.Math.Min(skeleton.bones.Length, pose.transforms.Length);
 
+            var command = new PatchSnapshotCommand(skeleton);
             for (int i = 0; i < nbones; i++)
             {
-                if (!"NPC Root [Root]".Equals(skeleton.bones[i].name) && !"NPC COM [COM ]".Equals(skeleton.bones[i].name))
-                   {
-                    Quaternion invertPatch = skeleton.bones[i].local.rotation;
-                    invertPatch.Invert();
-                    skeleton.bones[i].patch.rotation = invertPatch * pose.transforms[i].rotation;
-                    skeleton.bones[i].patch.translation = pose.transforms[i].translation - skeleton.bones[i].local.translation;
+                hkaBone bone = skeleton.bones[i];
+                if (!"NPC Root [Root]".Equals(bone.name) && !"NPC COM [COM ]".Equals(bone.name))
+                {
+                    // offset so that the edited bone equals the pasted pose (axis offsets are kept)
+                    Transform target = pose.transforms[i];
+                    bone.patch = Transform.SolvePatch(bone.local, bone.patch, target.translation, target.rotation);
                 }
             }
+            command_man.Execute(command);
         }
 
         public void processKey(Keys key)

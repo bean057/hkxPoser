@@ -46,7 +46,7 @@ namespace hkxPoser
             hkaBone bone = viewer.getSelectedBone();
             if (bone != null)
             {
-                Transform t = bone.local * bone.patch;
+                Transform t = Transform.Compose(bone.local, bone.patch);
                 this.textBox1.Text = t.translation.X + "|" + t.rotation.X;
                 this.textBox2.Text = t.translation.Y + "|" + t.rotation.Y;
                 this.textBox3.Text = t.translation.Z + "|" + t.rotation.Z;

@@ -36,9 +36,12 @@ $refs = @(
 )
 $tool = Join-Path $out 'AnimTool.exe'
 & $csc /nologo /target:exe /out:$tool ($refs | ForEach-Object { "/r:$_" }) `
-    (Join-Path $PSScriptRoot 'AnimTool\Program.cs') (Join-Path $src 'hka.cs') (Join-Path $src 'extensions\*.cs')
+    (Join-Path $PSScriptRoot 'AnimTool\*.cs') (Join-Path $src 'hka.cs') (Join-Path $src 'extensions\*.cs')
 if ($LASTEXITCODE -ne 0) { throw 'AnimTool build failed.' }
 $refs | ForEach-Object { Copy-Item $_ $out -Force }
+
+& $tool selftest
+if ($LASTEXITCODE -ne 0) { throw 'Transform/Euler selftest failed.' }
 
 function Invoke-Tool($exe, [string]$in, [string]$outFile) {
     # call operator, not Start-Process: the Havok tools crash (0xC0000417) without a real console

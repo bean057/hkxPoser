@@ -46,46 +46,55 @@ public class Transform
         this.axisTranslation = t.axisTranslation;
     }
 
+    /// Plain parent * child composition. The axis (world) offsets are NOT used here;
+    /// apply a bone patch with Compose(local, patch).
     public static Transform operator *(Transform t1, Transform t2)
     {
-
-        if(t1.axisTranslation != Vector3.Zero && t1.axisTranslation != Vector3.Zero)
-        {
-            Transform result = new Transform(t1);
-            result.axisTranslation += t2.axisTranslation;
-            return result;
-        }
-        else
-        {
-            if (t2.axisTranslation != Vector3.Zero)
-            {
-             return  new Transform(
-             t1.translation + t2.axisTranslation,
-             t1.rotation * t2.rotation,
-             t1.scale * t2.scale);
-            }
-        }
-
-        if(t1.axisRotation != Quaternion.Identity && t2.axisRotation == Quaternion.Identity)
-        {
-            Vector3 result = new Vector3();
-            Vector3.Transform(ref t2.translation, ref t1.axisRotation, out result);
-            return new Transform(result, t1.axisRotation * t2.rotation , t1.scale * t2.scale);
-
-        }
-
-        if (t2.axisRotation != Quaternion.Identity && t1.axisRotation == Quaternion.Identity)
-        {
-            Vector3 result = new Vector3();
-            Vector3.Transform(ref t1.translation, ref t2.axisRotation, out result);
-            return new Transform(result, t2.axisRotation * t1.rotation, t1.scale * t2.scale);
-
-        }
-
         return new Transform(
             t1.translation + Vector3.Transform(t2.translation, t1.rotation) * t1.scale,
             t1.rotation * t2.rotation,
             t1.scale * t2.scale);
+    }
+
+    /// True if this patch changes nothing (local and axis parts).
+    public bool IsIdentityPatch
+    {
+        get
+        {
+            return translation == Vector3.Zero && rotation == Quaternion.Identity
+                && axisTranslation == Vector3.Zero && axisRotation == Quaternion.Identity;
+        }
+    }
+
+    /// Applies a bone patch (user edit) to a local transform:
+    ///   result = Axis(axisRotation, axisTranslation) * local * Local(rotation, translation)
+    /// - rotation / translation: in the bone's own axes (left drag in the Transform window)
+    /// - axisRotation / axisTranslation: in the parent's axes, i.e. around the parent origin
+    ///   (right drag; for NPC COM this is world space around the Root)
+    /// Matches the old operator* whenever only one kind of offset was used; when both were used
+    /// the old code silently dropped one of them.
+    public static Transform Compose(Transform local, Transform patch)
+    {
+        Transform t = local * new Transform(patch.translation, patch.rotation, 1.0f);
+        if (patch.axisRotation != Quaternion.Identity)
+            t = new Transform(Vector3.Transform(t.translation, patch.axisRotation), patch.axisRotation * t.rotation, t.scale);
+        t.translation += patch.axisTranslation;
+        return t;
+    }
+
+    /// Returns a copy of patch whose local part is changed so that Compose(local, result)
+    /// has the given translation and rotation. The axis part is kept.
+    public static Transform SolvePatch(Transform local, Transform patch, Vector3 translation, Quaternion rotation)
+    {
+        Transform result = new Transform(patch);
+        Quaternion invAxis = Quaternion.Invert(patch.axisRotation);
+        Quaternion invLocal = Quaternion.Invert(local.rotation);
+        // rotation = axisRot * local.rot * patch.rot
+        result.rotation = Quaternion.Normalize(invLocal * invAxis * rotation);
+        // translation = axisRot(local.t + local.rot(patch.t)) + axisT
+        Vector3 inParent = Vector3.Transform(translation - patch.axisTranslation, invAxis);
+        result.translation = Vector3.Transform(inParent - local.translation, invLocal) / local.scale;
+        return result;
     }
 
     public void Dump()
@@ -119,6 +128,44 @@ public class Transform
     }
 }
 
+/// Euler angles (degrees) for display and numeric input.
+/// Order: rotate about X, then Y, then Z (in the parent's axes).
+public static class EulerAngles
+{
+    public static Vector3 FromQuaternion(Quaternion q)
+    {
+        q.Normalize();
+        Matrix m = Matrix.RotationQuaternion(q);   // row-vector matrix: m = Rx * Ry * Rz
+        float sy = -m.M13;
+        double x, y, z;
+        if (Math.Abs(sy) < 0.99999f)
+        {
+            y = Math.Asin(sy);
+            x = Math.Atan2(m.M23, m.M33);
+            z = Math.Atan2(m.M12, m.M11);
+        }
+        else
+        {
+            // gimbal lock (Y = +-90): put everything into X
+            y = sy > 0 ? Math.PI / 2 : -Math.PI / 2;
+            x = Math.Atan2(sy * m.M21, m.M22);
+            z = 0;
+        }
+        const double toDeg = 180.0 / Math.PI;
+        return new Vector3((float)(x * toDeg), (float)(y * toDeg), (float)(z * toDeg));
+    }
+
+    public static Quaternion ToQuaternion(Vector3 degrees)
+    {
+        Vector3 r = degrees * (float)(Math.PI / 180.0);
+        Matrix m = Matrix.RotationX(r.X) * Matrix.RotationY(r.Y) * Matrix.RotationZ(r.Z);
+        Quaternion q;
+        Quaternion.RotationMatrix(ref m, out q);
+        q.Normalize();
+        return q;
+    }
+}
+
 public class hkaBone
 {
     public string name;
@@ -145,7 +192,7 @@ public class hkaBone
         hkaBone bone = this;
         while (bone != null)
         {
-            t = bone.local * bone.patch * t;
+            t = Transform.Compose(bone.local, bone.patch) * t;
             bone = bone.parent;
         }
         return t;

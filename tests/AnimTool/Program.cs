@@ -4,6 +4,7 @@
 //   AnimTool resave  <in.bin> <out.bin>       load with hkaAnimation and save again
 //   AnimTool compare <a.bin> <b.bin>          compare two animation dumps (SAME / LOSSY / DIFFERENT)
 //   AnimTool info    <in.bin>                 print frame count, duration, tracks
+//   AnimTool selftest                         check Transform.Compose / SolvePatch / EulerAngles
 
 using System;
 using SharpDX;
@@ -18,6 +19,7 @@ static class AnimTool
             if (args.Length >= 3 && args[0] == "compare")
                 return Compare(args[1], args[2]);
             if (args.Length >= 2 && args[0] == "info") return Info(args[1]);
+            if (args.Length >= 1 && args[0] == "selftest") return SelfTest.Run();
             Console.Error.WriteLine("usage: AnimTool resave|compare|info ...");
             return 2;
         }

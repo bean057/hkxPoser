@@ -28,6 +28,50 @@ namespace hkxPoser
         public Vector3 axisTranslation;
     }
 
+    /// Snapshot of every bone patch: create before a multi-bone change, Execute after it.
+    public class PatchSnapshotCommand : ICommand
+    {
+        readonly hkaBone[] bones;
+        readonly Transform[] before;
+        Transform[] after;
+
+        public PatchSnapshotCommand(hkaSkeleton skeleton)
+        {
+            bones = skeleton.bones;
+            before = Capture();
+        }
+
+        Transform[] Capture()
+        {
+            var t = new Transform[bones.Length];
+            for (int i = 0; i < bones.Length; i++)
+                t[i] = new Transform(bones[i].patch);
+            return t;
+        }
+
+        void Restore(Transform[] t)
+        {
+            for (int i = 0; i < bones.Length; i++)
+                bones[i].patch = new Transform(t[i]);
+        }
+
+        public void Undo() { Restore(before); }
+        public void Redo() { Restore(after); }
+
+        public bool Execute()
+        {
+            after = Capture();
+            for (int i = 0; i < bones.Length; i++)
+            {
+                Transform a = before[i], b = after[i];
+                if (a.rotation != b.rotation || a.translation != b.translation
+                    || a.axisRotation != b.axisRotation || a.axisTranslation != b.axisTranslation)
+                    return true;
+            }
+            return false;
+        }
+    }
+
     /// bone操作
     public class BoneCommand : ICommand
     {
