@@ -103,6 +103,13 @@
     <Compile Include="TextureCollection.cs" />
     <Compile Include="TextureLoader.cs" />
     <Compile Include="Viewer.cs" />
+    <Compile Include="EditorActions.cs" />
+    <Compile Include="KeymapForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="TimelineControl.cs">
+      <SubType>Component</SubType>
+    </Compile>
     <EmbeddedResource Include="Form1.resx">
       <DependentUpon>Form1.cs</DependentUpon>
     </EmbeddedResource>

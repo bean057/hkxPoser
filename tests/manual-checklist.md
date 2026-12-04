@@ -1,20 +1,40 @@
 # Manual check (GUI)
 
 Run after a change that touches Viewer/Form code. `tests/run-roundtrip.ps1` covers file read/write only.
+Menu names below are the stage-1 layout (File/Edit/Pose/Clip/Layer/Bone/View/Help). F1 lists every key.
+
+## Files and clipboard
 
 | # | Action | Expected |
 |---|---|---|
 | 1 | Start hkxPoser from a shortcut whose "Start in" is another folder, drop an .hkx | Loads (hct finds win32.hko) |
 | 2 | Open a bed sleep animation (float tracks, e.g. bed_leftsleep) | Loads; previously failed silently |
-| 3 | Edit > Import / Ctrl+V / Animation > Import Animation before any export | Message "No ... has been exported yet", no crash |
-| 4 | Edit > Export (Ctrl+E) on frame A, go to frame B, Edit > Import | Pose of A applied as offset at B |
-| 5 | Set StartFrame (Ctrl+F) at S, go to E, Ctrl+V | Frame E = exported pose, S..E eased (Bezier) |
-| 6 | Same as 5 with Animation > ImportFrame | Same result as Ctrl+V |
-| 7 | Move slider to the last frame | Shows the last frame (not frame 0) |
-| 8 | Set StartFrame, Delete Animation, Save, reopen | Frame count reduced, playback speed in game unchanged |
-| 9 | Export Animation (S..E), go to another frame, Import Animation | Clip inserted after the current frame |
-| 10 | Import Animation exported from a different skeleton (e.g. 97 vs 242 tracks) | Refused with a message |
-| 11 | Undo / Redo after bone rotation (mouse and keys) | Works as before |
-| 12 | File > Save, load the saved file in game | Plays as expected |
+| 3 | Pose > Paste (Ctrl+V / Ctrl+Shift+V) / Clip > Insert Clip before anything was copied | Message "No ... has been exported yet", no crash |
+| 4 | Pose > Copy Pose (Ctrl+E) on frame A, go to frame B, Ctrl+Shift+V | Pose of A applied as offset at B; Ctrl+Z undoes it |
+| 5 | Mark In (Ctrl+F) at S, go to E, Ctrl+V | Frame E = copied pose, S..E eased (Bezier) |
+| 6 | Move to the last frame (End or timeline) | Shows the last frame (not frame 0) |
+| 7 | Mark In, go to E, Clip > Delete Range, Yes, Save, reopen | Asks first; frame count reduced; game playback speed unchanged |
+| 8 | Clip > Copy Range (S..E), go to another frame, Clip > Insert Clip | Clip inserted after the current frame |
+| 9 | Insert a clip copied from a different skeleton (e.g. 97 vs 242 tracks) | Refused with a message |
+| 10 | File > Save As, load the saved file in game | Plays as expected |
 
-Clipboard files: `<exe folder>\tmp\pose_temp.dat`, `<exe folder>\tmp\anime_temp.dat`.
+## Controls (stage 1)
+
+| # | Action | Expected |
+|---|---|---|
+| 11 | Start the app, press → without clicking anything | Frame advances (no text box has focus at start) |
+| 12 | ← / → / Shift+← / Shift+→ / Home / End | -1 / +1 / -10 / +10 / first / last frame |
+| 13 | P | Plays at the file's speed; P again stops; status shows ▶ / ■ |
+| 14 | Ctrl+F at frame 10, go to 40 | Timeline shows green flag at 10, blue range 10..40; status "In 10 → 40 (31 frames)"; I jumps back to 10 |
+| 15 | Go before Mark In | Range turns red |
+| 16 | Space, then Q/W A/S Z/X | COM rotates by the step shown in the status bar; Shift = 1/5 of it |
+| 17 | [ and ] | Step goes through 0.5/1/3/5/10/15/45°; Transform "Key step" follows |
+| 18 | Undo / Redo after mouse drag and after key rotation | One undo step per drag / per key press-and-release |
+| 19 | Transform window: drag Loc X/Y/Z and Rot X/Y/Z with left and right button | Bone moves; values in the boxes follow |
+| 20 | Type 10 in Rot X, Enter | Bone gets exactly 10.0°, other values unchanged; shortcuts work again right after; Ctrl+Z restores |
+| 21 | Type "abc", Enter | Box flashes red, nothing applied; Esc restores the shown value |
+| 22 | F1 | Shortcut list grouped by menu; Esc closes |
+| 23 | Help > Edit keymap.xml, change a key, save, Help > Reload Keymap | Menu and F1 show the new key; a duplicate key gives a warning |
+| 24 | Delete keymap.xml, start the app | File is recreated with defaults |
+
+Clipboard files: `<exe folder>\tmp\pose_temp.dat`, `<exe folder>\tmp\anime_temp.dat`. Keymap: `<exe folder>\keymap.xml`.

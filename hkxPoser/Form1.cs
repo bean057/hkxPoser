@@ -1,12 +1,9 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
+using System.Diagnostics;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
+using SharpDX;
 
 namespace hkxPoser
 {
@@ -14,70 +11,473 @@ namespace hkxPoser
     {
         internal Viewer viewer = null;
 
+        readonly List<EditorAction> actions = new List<EditorAction>();
+        readonly Stopwatch playClock = new Stopwatch();
+        bool playing;
+        int playStartFrame;
+
         public Form1(Settings settings)
         {
             InitializeComponent();
             this.ClientSize = settings.ClientSize;
             viewer = new Viewer(settings);
-            viewer.LoadAnimationEvent += delegate(object sender, EventArgs args)
-            {
-                trackBar1.Maximum = viewer.GetNumFrames()-1;
-                trackBar1.Value = 0;
-            };
+            viewer.LoadAnimationEvent += viewer_LoadAnimationEvent;
+
+            BuildActions();
+            LoadKeymap(false);
+            BuildMenus();
+            Shown += (s, e) => ReleaseTextFocus();
+
             if (viewer.InitializeGraphics(this))
             {
                 timer1.Enabled = true;
             }
-            
-
-            
+            UpdateStatus();
         }
 
-        private void timer1_Tick(object sender, EventArgs e)
-        {
-            viewer.Update();
-            viewer.Render();
-        }
+        int CurrentFrame { get { return timeline.Value; } }
 
-        private void undoToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            viewer.command_man.Undo();
-        }
+        // ------------------------------------------------------------------
+        // actions
+        // ------------------------------------------------------------------
 
-        private void redoToolStripMenuItem_Click(object sender, EventArgs e)
+        EditorAction Add(string id, string menu, string text, Keys key, Action<bool> run,
+            bool boneEdit = false, bool shiftFine = false, bool separator = false, Func<bool> isChecked = null)
         {
-            viewer.command_man.Redo();
-        }
-
-        private void openToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            OpenFileDialog dialog = new OpenFileDialog();
-            dialog.Filter = "hkx files|*.hkx";
-            dialog.FilterIndex = 0;
-            if (dialog.ShowDialog() == DialogResult.OK)
+            var a = new EditorAction
             {
-                string source_file = dialog.FileName;
-                viewer.LoadAnimation(source_file);
+                Id = id, Menu = menu, Text = text, DefaultKey = key, Run = run,
+                BoneEdit = boneEdit, ShiftFine = shiftFine, SeparatorBefore = separator, Checked = isChecked
+            };
+            actions.Add(a);
+            return a;
+        }
+
+        static readonly string[,] BoneHotkeys =
+        {
+            // id suffix, bone name, menu text, default key
+            { "COM",       "NPC COM [COM ]",        "COM",            "Space" },
+            { "Spine0",    "NPC Spine [Spn0]",      "Spine",          "1" },
+            { "Spine1",    "NPC Spine1 [Spn1]",     "Spine 1",        "2" },
+            { "Spine2",    "NPC Spine2 [Spn2]",     "Spine 2",        "3" },
+            { "Neck",      "NPC Neck [Neck]",       "Neck",           "4" },
+            { "RUpperArm", "NPC R UpperArm [RUar]", "R Upper Arm",    "E" },
+            { "LUpperArm", "NPC L UpperArm [LUar]", "L Upper Arm",    "R" },
+            { "RForearm",  "NPC R Forearm [RLar]",  "R Forearm",      "D" },
+            { "LForearm",  "NPC L Forearm [LLar]",  "L Forearm",      "F" },
+            { "RHand",     "NPC R Hand [RHnd]",     "R Hand",         "C" },
+            { "LHand",     "NPC L Hand [LHnd]",     "L Hand",         "V" },
+            { "RThigh",    "NPC R Thigh [RThg]",    "R Thigh",        "T" },
+            { "LThigh",    "NPC L Thigh [LThg]",    "L Thigh",        "Y" },
+            { "RCalf",     "NPC R Calf [RClf]",     "R Calf",         "G" },
+            { "LCalf",     "NPC L Calf [LClf]",     "L Calf",         "H" },
+            { "RFoot",     "NPC R Foot [Rft ]",     "R Foot",         "B" },
+            { "LFoot",     "NPC L Foot [Lft ]",     "L Foot",         "N" },
+        };
+
+        internal static readonly float[] RotationSteps = { 0.5f, 1f, 3f, 5f, 10f, 15f, 45f };
+
+        static Keys K(string text)
+        {
+            Keys k;
+            if (!Keymap.TryParse(text, out k))
+                throw new ArgumentException("bad default key " + text);
+            return k;
+        }
+
+        void BuildActions()
+        {
+            // File
+            Add("File.Open", "File", "&Open...", K("Ctrl+O"), _ => OpenFile());
+            Add("File.SaveAs", "File", "&Save As...", K("Ctrl+S"), _ => SaveFile());
+            Add("File.Exit", "File", "E&xit", Keys.None, _ => Close(), separator: true);
+
+            // Edit
+            Add("Edit.Undo", "Edit", "&Undo", K("Ctrl+Z"), _ => viewer.command_man.Undo());
+            Add("Edit.Redo", "Edit", "&Redo", K("Ctrl+Y"), _ => viewer.command_man.Redo());
+
+            // Pose
+            Add("Pose.Copy", "Pose", "&Copy Pose", K("Ctrl+E"), _ =>
+            {
+                viewer.exportPose(CurrentFrame);
+                Info("Copied pose of frame " + CurrentFrame);
+            });
+            Add("Pose.PasteOffset", "Pose", "Paste Pose as &Offset", K("Ctrl+Shift+V"), _ =>
+            {
+                viewer.importPose();
+                Info("Pasted pose as offset (not baked yet)");
+            });
+            Add("Pose.PasteInbetween", "Pose", "&Paste Pose to Frame && Inbetween", K("Ctrl+V"), _ => PasteToFrameAndInbetween());
+
+            // Clip (range = Mark In .. current frame)
+            Add("Clip.MarkIn", "Clip", "Mark &In", K("Ctrl+F"), _ => SetMarkIn(CurrentFrame));
+            Add("Clip.GoToMarkIn", "Clip", "&Go to Mark In", K("I"), _ => GoToFrame(viewer.StartFrame));
+            Add("Clip.InbetweenEase", "Clip/&Inbetween", "&Ease In/Out", K("Ctrl+G"), _ => Inbetween(true), separator: true);
+            Add("Clip.InbetweenLinear", "Clip/&Inbetween", "&Linear", K("Ctrl+H"), _ => Inbetween(false));
+            Add("Clip.CopyRange", "Clip", "&Copy Range", Keys.None, _ => CopyRange(), separator: true);
+            Add("Clip.InsertClip", "Clip", "I&nsert Clip After Frame", Keys.None, _ => InsertClip());
+            Add("Clip.DeleteRange", "Clip", "&Delete Range...", Keys.None, _ => DeleteRange(), separator: true);
+
+            // Layer
+            Add("Layer.Bake", "Layer", "&Bake Offset to All Frames", Keys.None, _ => BakeOffset());
+
+            // Bone
+            for (int i = 0; i < BoneHotkeys.GetLength(0); i++)
+            {
+                string bone = BoneHotkeys[i, 1];
+                Add("Bone.Select." + BoneHotkeys[i, 0], "Bone/&Select", BoneHotkeys[i, 2], K(BoneHotkeys[i, 3]),
+                    _ => { if (!viewer.SelectBone(bone)) Info("Bone not found: " + bone); });
+            }
+            AddRotate("XMinus", "X -", "Q", Vector3.UnitX, -1, true);
+            AddRotate("XPlus", "X +", "W", Vector3.UnitX, +1, false);
+            AddRotate("YMinus", "Y -", "A", Vector3.UnitY, -1, true);
+            AddRotate("YPlus", "Y +", "S", Vector3.UnitY, +1, false);
+            AddRotate("ZMinus", "Z -", "Z", Vector3.UnitZ, -1, true);
+            AddRotate("ZPlus", "Z +", "X", Vector3.UnitZ, +1, false);
+            foreach (float s in RotationSteps)
+            {
+                float step = s;
+                Add("Bone.Step." + step.ToString(System.Globalization.CultureInfo.InvariantCulture), "Bone/Rotation S&tep",
+                    step + "°", Keys.None, _ => viewer.KeyRotationStepDeg = step,
+                    isChecked: () => Math.Abs(viewer.KeyRotationStepDeg - step) < 1e-4f);
+            }
+            Add("Bone.StepDown", "Bone/Rotation S&tep", "Smaller Step", K("["), _ => ChangeStep(-1), separator: true);
+            Add("Bone.StepUp", "Bone/Rotation S&tep", "Larger Step", K("]"), _ => ChangeStep(+1));
+
+            // View / playback
+            Add("View.PlayPause", "View", "&Play / Pause", K("P"), _ => TogglePlay());
+            Add("View.NextFrame", "View", "&Next Frame", K("Right"), _ => StepFrames(1), separator: true);
+            Add("View.PrevFrame", "View", "P&revious Frame", K("Left"), _ => StepFrames(-1));
+            Add("View.Next10", "View", "Forward 10 Frames", K("Shift+Right"), _ => StepFrames(10));
+            Add("View.Prev10", "View", "Back 10 Frames", K("Shift+Left"), _ => StepFrames(-10));
+            Add("View.FirstFrame", "View", "&First Frame", K("Home"), _ => GoToFrame(0));
+            Add("View.LastFrame", "View", "&Last Frame", K("End"), _ => GoToFrame(timeline.FrameCount - 1));
+
+            // Help
+            Add("Help.Keymap", "Help", "&Keyboard Shortcuts...", K("F1"), _ => ShowKeymap());
+            Add("Help.EditKeymap", "Help", "&Edit keymap.xml", Keys.None, _ => EditKeymapFile(), separator: true);
+            Add("Help.ReloadKeymap", "Help", "&Reload Keymap", Keys.None, _ => LoadKeymap(true));
+            Add("Help.About", "Help", "&About hkxPoser", Keys.None, _ => ShowAbout(), separator: true);
+        }
+
+        void AddRotate(string id, string text, string key, Vector3 axis, int sign, bool separator)
+        {
+            Add("Bone.Rotate." + id, "Bone/&Rotate", text, K(key),
+                fine => viewer.RotateSelectedStep(axis, sign, fine),
+                boneEdit: true, shiftFine: true, separator: separator && id != "XMinus");
+        }
+
+        // ------------------------------------------------------------------
+        // keymap and menus
+        // ------------------------------------------------------------------
+
+        void LoadKeymap(bool interactive)
+        {
+            List<string> warnings = Keymap.Load(actions);
+            foreach (string w in warnings)
+                Console.WriteLine("keymap: " + w);
+            if (interactive || warnings.Count > 0)
+            {
+                if (warnings.Count > 0)
+                    MessageBox.Show(this, string.Join("\n", warnings), "keymap.xml", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                else
+                    Info("Keymap reloaded");
+            }
+            if (interactive)
+                BuildMenus();
+        }
+
+        static readonly string[] MenuOrder = { "File", "Edit", "Pose", "Clip", "Layer", "Bone", "View", "Help" };
+
+        void BuildMenus()
+        {
+            menuStrip1.Items.Clear();
+            var tops = new Dictionary<string, ToolStripMenuItem>();
+            var subs = new Dictionary<string, ToolStripMenuItem>();
+
+            foreach (string name in MenuOrder)
+            {
+                var top = new ToolStripMenuItem("&" + name);
+                top.DropDownOpening += (s, e) => RefreshChecks((ToolStripMenuItem)s);
+                tops[name] = top;
+                menuStrip1.Items.Add(top);
+            }
+
+            foreach (EditorAction a in actions.Where(x => x.Menu != null))
+            {
+                string[] path = a.Menu.Split('/');
+                ToolStripMenuItem parent = tops[path[0]];
+                if (path.Length > 1)
+                {
+                    ToolStripMenuItem sub;
+                    if (!subs.TryGetValue(a.Menu, out sub))
+                    {
+                        sub = new ToolStripMenuItem(path[1]);
+                        sub.DropDownOpening += (s, e) => RefreshChecks((ToolStripMenuItem)s);
+                        parent.DropDownItems.Add(sub);
+                        subs[a.Menu] = sub;
+                    }
+                    parent = sub;
+                }
+                if (a.SeparatorBefore && parent.DropDownItems.Count > 0)
+                    parent.DropDownItems.Add(new ToolStripSeparator());
+
+                EditorAction action = a;
+                var item = new ToolStripMenuItem(a.Text) { Tag = a, ShortcutKeyDisplayString = Keymap.ToText(a.Key) };
+                item.Click += (s, e) => Execute(action, false, false);
+                parent.DropDownItems.Add(item);
             }
         }
 
-        private void saveToolStripMenuItem_Click(object sender, EventArgs e)
+        static void RefreshChecks(ToolStripMenuItem menu)
         {
-            SaveFileDialog dialog = new SaveFileDialog();
-            dialog.FileName = "out.hkx";
-            dialog.Filter = "hkx files|*.hkx";
-            dialog.FilterIndex = 0;
-            if (dialog.ShowDialog() == DialogResult.OK)
+            foreach (ToolStripItem i in menu.DropDownItems)
             {
-                string dest_file = dialog.FileName;
-                viewer.SaveAnimation(dest_file);
+                var item = i as ToolStripMenuItem;
+                var a = item?.Tag as EditorAction;
+                if (a != null && a.Checked != null)
+                    item.Checked = a.Checked();
             }
         }
 
-        private void trackBar1_ValueChanged(object sender, EventArgs e)
+        void Execute(EditorAction action, bool fine, bool fromKey)
         {
-            viewer.SetCurrentPose(trackBar1.Value);
-            this.toolStripStatusLabel1.Text = "Frame:" + trackBar1.Value;
+            try
+            {
+                if (action.BoneEdit)
+                {
+                    if (!viewer.HasBoneCommand())
+                        viewer.BeginBoneCommand();
+                    action.Run(fine);
+                    if (!fromKey)
+                        viewer.EndBoneCommand(); // keys end the command on key up
+                }
+                else
+                {
+                    viewer.EndBoneCommand();
+                    action.Run(fine);
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex);
+                MessageBox.Show(this, ex.Message, action.Text.Replace("&&", "\u0001").Replace("&", "").Replace("\u0001", "&"),
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            UpdateStatus();
+        }
+
+        EditorAction FindAction(Keys key)
+        {
+            return key == Keys.None ? null : actions.FirstOrDefault(a => a.Key == key);
+        }
+
+        /// All keyboard shortcuts are handled here, whichever child control has focus,
+        /// except while typing in a text box (only F-keys work there).
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            Control focused = Control.FromHandle(msg.HWnd);
+            Keys code = keyData & Keys.KeyCode;
+            bool functionKey = code >= Keys.F1 && code <= Keys.F24;
+            if (focused is TextBoxBase && !functionKey)
+                return base.ProcessCmdKey(ref msg, keyData);
+
+            bool fine = false;
+            EditorAction action = FindAction(keyData);
+            if (action == null && (keyData & Keys.Shift) != 0)
+            {
+                EditorAction a = FindAction(keyData & ~Keys.Shift);
+                if (a != null && a.ShiftFine)
+                {
+                    action = a;
+                    fine = true;
+                }
+            }
+            if (action == null)
+                return base.ProcessCmdKey(ref msg, keyData);
+
+            Execute(action, fine, true);
+            return true;
+        }
+
+        private void Form1_KeyUp(object sender, KeyEventArgs e)
+        {
+            viewer.EndBoneCommand();
+        }
+
+        // ------------------------------------------------------------------
+        // frames, range and playback
+        // ------------------------------------------------------------------
+
+        private void viewer_LoadAnimationEvent(object sender, AnimationChangedEventArgs e)
+        {
+            timeline.FrameCount = viewer.GetNumFrames();
+            if (e.NewFile)
+            {
+                StopPlay();
+                timeline.Value = 0;
+                Text = "hkxPoser - " + viewer.AnimationFileName;
+            }
+            viewer.SetCurrentPose(timeline.Value);
+            UpdateStatus();
+        }
+
+        private void timeline_ValueChanged(object sender, EventArgs e)
+        {
+            viewer.SetCurrentPose(timeline.Value);
+            UpdateStatus();
+        }
+
+        private void timeline_MouseDown(object sender, MouseEventArgs e)
+        {
+            StopPlay();
+        }
+
+        void GoToFrame(int frame)
+        {
+            StopPlay();
+            timeline.Value = frame;
+        }
+
+        void StepFrames(int delta)
+        {
+            StopPlay();
+            timeline.Value = CurrentFrame + delta;
+        }
+
+        void TogglePlay()
+        {
+            if (playing)
+            {
+                StopPlay();
+                return;
+            }
+            if (timeline.FrameCount < 2)
+                return;
+            playing = true;
+            playStartFrame = CurrentFrame;
+            playClock.Restart();
+        }
+
+        void StopPlay()
+        {
+            playing = false;
+            playClock.Stop();
+        }
+
+        void SetMarkIn(int frame)
+        {
+            viewer.SetStartFrame(frame);
+            UpdateStatus();
+        }
+
+        void Inbetween(bool ease)
+        {
+            int frame = CurrentFrame;
+            if (ease)
+                viewer.makeToAnimationBezier(frame);
+            else
+                viewer.makeToAnimation(frame);
+            SetMarkIn(frame);
+            viewer.SetCurrentPose(frame);
+        }
+
+        /// Ctrl+V: paste the copied pose to the current frame, then inbetween (ease in/out) from Mark In.
+        void PasteToFrameAndInbetween()
+        {
+            int frame = CurrentFrame;
+            if (!viewer.importPoseFrame(frame))
+                return;
+            viewer.makeToAnimationBezier(frame);
+            SetMarkIn(frame);
+            viewer.SetCurrentPose(frame);
+        }
+
+        bool CheckRange(string what)
+        {
+            if (viewer.StartFrame > CurrentFrame)
+            {
+                MessageBox.Show(this, string.Format("{0}: Mark In ({1}) is after the current frame ({2}).", what, viewer.StartFrame, CurrentFrame),
+                    "hkxPoser", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return false;
+            }
+            return true;
+        }
+
+        void CopyRange()
+        {
+            if (!CheckRange("Copy Range"))
+                return;
+            viewer.exportAnimation(CurrentFrame);
+            Info(string.Format("Copied frames {0}-{1}", viewer.StartFrame, CurrentFrame));
+        }
+
+        void InsertClip()
+        {
+            int n = viewer.importAnimation(CurrentFrame);
+            if (n > 0)
+                Info(string.Format("Inserted {0} frames after frame {1}", n, CurrentFrame));
+        }
+
+        void DeleteRange()
+        {
+            int a = viewer.StartFrame, b = CurrentFrame;
+            if (a >= b)
+            {
+                MessageBox.Show(this, "Set Mark In before the current frame first (Clip > Mark In).", "Delete Range",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (MessageBox.Show(this, string.Format("Delete frames {0}-{1} ({2} frames)?\nThis cannot be undone.", a, b, b - a + 1),
+                    "Delete Range", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK)
+                return;
+            if (viewer.deleteAnimationFrame(b))
+            {
+                timeline.Value = a;
+                viewer.SetCurrentPose(a);
+                Info(string.Format("Deleted frames {0}-{1}", a, b));
+            }
+        }
+
+        void BakeOffset()
+        {
+            viewer.ApplyPatchToAnimation();
+            viewer.SetCurrentPose(CurrentFrame);
+            Info("Offsets baked into all frames (undo history cleared)");
+        }
+
+        void ChangeStep(int dir)
+        {
+            int i = Array.FindIndex(RotationSteps, s => s >= viewer.KeyRotationStepDeg - 1e-4f);
+            if (i < 0) i = RotationSteps.Length - 1;
+            i = Math.Max(0, Math.Min(RotationSteps.Length - 1, i + dir));
+            viewer.KeyRotationStepDeg = RotationSteps[i];
+        }
+
+        // ------------------------------------------------------------------
+        // file
+        // ------------------------------------------------------------------
+
+        void OpenFile()
+        {
+            using (var dialog = new OpenFileDialog { Filter = "hkx files|*.hkx", FilterIndex = 0 })
+            {
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                    viewer.LoadAnimation(dialog.FileName);
+            }
+        }
+
+        void SaveFile()
+        {
+            using (var dialog = new SaveFileDialog { FileName = "out.hkx", Filter = "hkx files|*.hkx", FilterIndex = 0 })
+            {
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    viewer.SaveAnimation(dialog.FileName);
+                    viewer.SetCurrentPose(CurrentFrame);
+                    Info("Saved " + System.IO.Path.GetFileName(dialog.FileName) + " (edits baked)");
+                }
+            }
         }
 
         private void Form1_DragDrop(object sender, DragEventArgs e)
@@ -95,182 +495,103 @@ namespace hkxPoser
                 e.Effect = DragDropEffects.Move;
         }
 
-        private void trackBar1_Scroll(object sender, EventArgs e)
-        {
+        // ------------------------------------------------------------------
+        // help
+        // ------------------------------------------------------------------
 
+        void ShowKeymap()
+        {
+            using (var f = new KeymapForm(actions))
+                f.ShowDialog(this);
         }
 
-        private void fileToolStripMenuItem_Click(object sender, EventArgs e)
+        void EditKeymapFile()
         {
-
+            if (!System.IO.File.Exists(Keymap.FilePath))
+                Keymap.Save(actions);
+            Process.Start("notepad.exe", "\"" + Keymap.FilePath + "\"");
+            Info("After saving keymap.xml use Help > Reload Keymap");
         }
 
-        private void copyToolStripMenuItem_Click(object sender, EventArgs e)
+        void ShowAbout()
         {
-            viewer.exportPose(trackBar1.Value);
+            MessageBox.Show(this,
+                "hkxPoser (Skyrim SE) - modified build\n\n" +
+                "Original: opparco (MIT License)\n" +
+                "Additions: pose/clip copy and insert, inbetween, range delete,\n" +
+                "keyboard editing, timeline, keymap.\n\n" +
+                "hkxPoser uses Havok(R). (C) Copyright 1999-2008 Havok.com Inc.\n" +
+                "(and its Licensors). All Rights Reserved.",
+                "About hkxPoser", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
-        private void importToolStripMenuItem_Click(object sender, EventArgs e)
+        // ------------------------------------------------------------------
+        // loop and status
+        // ------------------------------------------------------------------
+
+        private void timer1_Tick(object sender, EventArgs e)
         {
-            viewer.importPose();
+            if (playing)
+            {
+                int n = timeline.FrameCount;
+                int advance = (int)(playClock.Elapsed.TotalSeconds / viewer.FrameTime);
+                timeline.Value = (playStartFrame + advance) % n;
+            }
+            viewer.Update();
+            viewer.Render();
+            UpdateStatus();
         }
 
-        private void Form1_Load(object sender, EventArgs e)
-        {
+        string infoText = "";
+        DateTime infoUntil;
 
+        void Info(string text)
+        {
+            infoText = text;
+            infoUntil = DateTime.Now.AddSeconds(6);
         }
 
-        private void Form1_KeyDown(object sender, KeyEventArgs e)
+        static void SetText(ToolStripItem item, string text)
         {
-            viewer.BeginBoneCommand();
-            //Console.WriteLine("keyin");
-            viewer.processKey(e.KeyCode);
-            this.ActiveControl = null;
+            if (item.Text != text)
+                item.Text = text;
         }
 
-        private void Form1_MouseHover(object sender, EventArgs e)
+        void UpdateStatus()
         {
-            
+            if (viewer == null)
+                return;
+            int cur = CurrentFrame, last = timeline.FrameCount - 1;
+            float ft = viewer.FrameTime;
+            SetText(statusFrame, string.Format("{0} Frame {1} / {2}   {3:0.00}s / {4:0.00}s",
+                playing ? "▶" : "■", cur, last, cur * ft, last * ft));
+
+            int markIn = viewer.StartFrame;
+            timeline.MarkIn = markIn;
+            SetText(statusRange, markIn <= cur
+                ? string.Format("In {0} → {1}  ({2} frames)", markIn, cur, cur - markIn + 1)
+                : string.Format("In {0} (after current frame)", markIn));
+
+            string bone = viewer.SelectedBoneName;
+            SetText(statusBone, bone == null ? "Bone: -" : "Bone: " + bone);
+            SetText(statusStep, string.Format("Step {0}°", viewer.KeyRotationStepDeg));
+            SetText(statusInfo, DateTime.Now < infoUntil ? infoText : "");
         }
 
         private void Form1_MouseDown(object sender, MouseEventArgs e)
         {
-            this.Focus();
+            ReleaseTextFocus();
         }
 
-        private void applyPatcchToolStripMenuItem_Click(object sender, EventArgs e)
+        /// Take keyboard focus away from the Transform text boxes so shortcuts work again.
+        /// (A plain Focus() would hand focus straight back to the last active child.)
+        internal void ReleaseTextFocus()
         {
-            viewer.ApplyPatchToAnimation();
-            viewer.AssignAnimationPose(0);
-        }
-
-        private void toolStripStatusLabel1_Click(object sender, EventArgs e)
-        {
-
-        }
-
-        private void setStartFrameToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            this.StartFrameLabel.Text = "StartFrame:" + trackBar1.Value;
-            viewer.SetStartFrame(trackBar1.Value);
-            
-        }
-
-        private void toToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-
-        }
-
-        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
-        {
-            Keys key = keyData & ~(Keys.Shift | Keys.Control);
-
-            switch (key)
-            {
-                case Keys.E: // Export
-                    if ((keyData & Keys.Control) != 0)
-                    {
-                        viewer.exportPose(trackBar1.Value);
-                        return true;
-                    }
-                    break;
-                case Keys.F: // 대화하기
-                    if ((keyData & Keys.Control) != 0)
-                    {
-                        viewer.SetStartFrame(trackBar1.Value);
-                        this.StartFrameLabel.Text = "StartFrame:" + trackBar1.Value;
-                        return true;
-                    }
-                    break;
-                case Keys.G: // 대화하기
-                    if ((keyData & Keys.Control) != 0)
-                    {
-                        viewer.makeToAnimationBezier(trackBar1.Value);
-                        viewer.SetStartFrame(trackBar1.Value);
-                        this.StartFrameLabel.Text = "StartFrame:" + trackBar1.Value;
-                        return true;
-                    }
-                    break;
-                case Keys.H: // 대화하기
-                    if ((keyData & Keys.Control) != 0)
-                    {
-                        viewer.makeToAnimation(trackBar1.Value);
-                        viewer.SetStartFrame(trackBar1.Value);
-                        this.StartFrameLabel.Text = "StartFrame:" + trackBar1.Value;
-                        return true;
-                    }
-                    break;
-                case Keys.V: // Paste pose to frame + inbetween (Bezier)
-                    if ((keyData & Keys.Control) != 0)
-                    {
-                        ImportFrameAndInbetween();
-                        return true;
-                    }
-                    break;
-                case Keys.F5:
-                    //MessageBox.Show("f5");
-                    return true;
-                    //break;
-            }
-            return base.ProcessCmdKey(ref msg, keyData);
-        }
-
-        private void importFrameCtrlVToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            ImportFrameAndInbetween();
-        }
-
-        /// Ctrl+V and Animation > ImportFrame: paste the exported pose to the current frame,
-        /// then inbetween from StartFrame with Bezier (ease in/out). Both used to differ (Bezier / Linear).
-        private void ImportFrameAndInbetween()
-        {
-            if (!viewer.importPoseFrame(trackBar1.Value))
-                return;
-            viewer.makeToAnimationBezier(trackBar1.Value);
-            viewer.SetStartFrame(trackBar1.Value);
-            this.StartFrameLabel.Text = "StartFrame:" + trackBar1.Value;
-        }
-
-        private void deleteAnimationToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            viewer.deleteAnimationFrame(trackBar1.Value);
-        }
-
-        private void Form1_KeyUp(object sender, KeyEventArgs e)
-        {
-            viewer.EndBoneCommand();
-        }
-
-        private void toolStripMenuItem1_Click(object sender, EventArgs e)
-        {
-
-        }
-
-        private void linearToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            //viewer.makeToAnimation(trackBar1.Value);
-            viewer.makeToAnimationBezier(trackBar1.Value);
-            viewer.SetStartFrame(trackBar1.Value);
-            this.StartFrameLabel.Text = "StartFrame:" + trackBar1.Value;
-        }
-
-        private void linearToolStripMenuItem1_Click(object sender, EventArgs e)
-        {
-            //viewer.makeToAnimation(trackBar1.Value);
-            viewer.makeToAnimation(trackBar1.Value);
-            viewer.SetStartFrame(trackBar1.Value);
-            this.StartFrameLabel.Text = "StartFrame:" + trackBar1.Value;
-        }
-
-        private void exportAnimationToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            viewer.exportAnimation(trackBar1.Value);
-        }
-
-        private void importAnimationToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            viewer.importAnimation(trackBar1.Value);
- 
+            var inner = ActiveControl as ContainerControl;
+            if (inner != null)
+                inner.ActiveControl = null;
+            ActiveControl = null;
+            Focus();
         }
     }
 }

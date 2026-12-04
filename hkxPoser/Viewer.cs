@@ -15,6 +15,12 @@ using System.Windows.Forms;
 
 namespace hkxPoser
 {
+    public class AnimationChangedEventArgs : EventArgs
+    {
+        public readonly bool NewFile;
+        public AnimationChangedEventArgs(bool newFile) { NewFile = newFile; }
+    }
+
     class Viewer : IDisposable
     {
         Control control;
@@ -72,21 +78,12 @@ namespace hkxPoser
         {
             control.MouseDown += new MouseEventHandler(form_OnMouseDown);
             control.MouseMove += new MouseEventHandler(form_OnMouseMove);
-            control.KeyDown += new KeyEventHandler(Control_KeyDown);
-
-        }
-
-        private void Control_KeyDown(object sender, KeyEventArgs e)
-        {
-           // ((Form2)control).ReceiveKeyDown(sender, e);
-            Console.WriteLine("keydown");
         }
 
         public void DetachMouseEventHandler(Control control)
         {
             control.MouseMove -= new MouseEventHandler(form_OnMouseMove);
             control.MouseDown -= new MouseEventHandler(form_OnMouseDown);
-            control.KeyDown -= new KeyEventHandler(Control_KeyDown);
         }
 
         Viewport viewport;
@@ -99,7 +96,8 @@ namespace hkxPoser
         hkaSkeleton skeleton;
         hkaAnimation anim;
 
-        public event EventHandler LoadAnimationEvent;
+        /// Raised when the frame count changes (file loaded, frames deleted or inserted).
+        public event EventHandler<AnimationChangedEventArgs> LoadAnimationEvent;
 
         void CreateViewportAndProjection(ref System.Drawing.Size clientSize)
         {
@@ -321,12 +319,13 @@ namespace hkxPoser
             command_man.ClearCommands();
         }
 
-            public void deleteAnimationFrame(int toFrame)
+        /// Deletes frames StartFrame..toFrame. Returns false if the range is invalid.
+        public bool deleteAnimationFrame(int toFrame)
         {
             hkaPose[] pose1;
             int length = anim.pose.Length - (toFrame - startFrame + 1);
             if (length < 1 || startFrame >= toFrame)
-                return;
+                return false;
             pose1 = new hkaPose[length];
             for (int i = 0; i < startFrame; i++)
             {
@@ -341,10 +340,10 @@ namespace hkxPoser
             // keep the time per frame: scale by remaining frames (was: by deleted frames)
             anim.duration = anim.duration * ((float)length / (float)anim.pose.Length);
             anim.pose = pose1;
+            // the frame count changed; the form updates the timeline and shows its current frame
             if (LoadAnimationEvent != null)
-                LoadAnimationEvent(this, EventArgs.Empty);
-
-            AssignAnimationPose(0);
+                LoadAnimationEvent(this, new AnimationChangedEventArgs(false));
+            return true;
         }
 
 
@@ -423,11 +422,25 @@ namespace hkxPoser
         void LoadAnimationSuccessful(string source_file)
         {
             this.anim_filename = Path.GetFileName(source_file);
-
-            if (LoadAnimationEvent != null)
-                LoadAnimationEvent(this, EventArgs.Empty);
+            this.startFrame = 0;
 
             AssignAnimationPose(0);
+            if (LoadAnimationEvent != null)
+                LoadAnimationEvent(this, new AnimationChangedEventArgs(true));
+        }
+
+        public string AnimationFileName { get { return anim_filename; } }
+        public float Duration { get { return anim.duration; } }
+        public int StartFrame { get { return startFrame; } }
+
+        /// Seconds per frame (frames span the duration end to end); 1/30 if unknown.
+        public float FrameTime
+        {
+            get
+            {
+                int n = anim.pose.Length;
+                return n > 1 && anim.duration > 0 ? anim.duration / (n - 1) : 1f / 30f;
+            }
         }
 
         public void SaveAnimation(string dest_file)
@@ -715,14 +728,15 @@ namespace hkxPoser
                 anim.Write(bw, startFrame, idx);
         }
 
-        public void importAnimation(int idx)
+        /// Inserts the exported clip after frame idx. Returns the number of inserted frames (0 = nothing).
+        public int importAnimation(int idx)
         {
             hkaAnimation hkaTemp = new hkaAnimation();
 
             using (BinaryReader br = OpenClipboard(ClipClipboardPath, "animation clip"))
             {
                 if (br == null)
-                    return;
+                    return 0;
                 hkaTemp.Read(br);
             }
             if (hkaTemp.numTransforms != anim.numTransforms || hkaTemp.numFloats != anim.numFloats)
@@ -731,7 +745,7 @@ namespace hkxPoser
                     "The exported clip has {0} bone tracks / {1} float tracks, but this animation has {2} / {3}.",
                     hkaTemp.numTransforms, hkaTemp.numFloats, anim.numTransforms, anim.numFloats),
                     "hkxPoser", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                return 0;
             }
 
             int length = hkaTemp.pose.Length;
@@ -746,10 +760,8 @@ namespace hkxPoser
             anim.duration = anim.duration * (float)newPoses.Length / (float)orgLength;
 
             if (LoadAnimationEvent != null)
-                LoadAnimationEvent(this, EventArgs.Empty);
-
-            AssignAnimationPose(idx + length);
-
+                LoadAnimationEvent(this, new AnimationChangedEventArgs(false));
+            return length;
         }
 
         public void importPose()
@@ -779,81 +791,45 @@ namespace hkxPoser
             command_man.Execute(command);
         }
 
-        public void processKey(Keys key)
-        {
-            switch (key)
-            {
-                case Keys.Space:
-                    SelectBone("NPC COM [COM ]");
-                    break;
-                case Keys.D1:
-                    SelectBone("NPC Spine [Spn0]");
-                    break;
-                case Keys.D2:
-                    SelectBone("NPC Spine1 [Spn1]");
-                    break;
-                case Keys.D3:
-                    SelectBone("NPC Spine2 [Spn2]");
-                    break;
-                case Keys.D4:
-                    SelectBone("NPC Neck [Neck]");
-                    break;
-                case Keys.E:
-                    SelectBone("NPC R UpperArm [RUar]");
-                    break;
-                case Keys.R:
-                    SelectBone("NPC L UpperArm [LUar]");
-                    break;
-                case Keys.D:
-                    SelectBone("NPC R Forearm [RLar]");
-                    break;
-                case Keys.F:
-                    SelectBone("NPC L Forearm [LLar]");
-                    break;
-                case Keys.C:
-                    SelectBone("NPC R Hand [RHnd]");
-                    break;
-                case Keys.V:
-                    SelectBone("NPC L Hand [LHnd]");
-                    break;
-                case Keys.T:
-                    SelectBone("NPC R Thigh [RThg]");
-                    break;
-                case Keys.Y:
-                    SelectBone("NPC L Thigh [LThg]");
-                    break;
-                case Keys.G:
-                    SelectBone("NPC R Calf [RClf]");
-                    break;
-                case Keys.H:
-                    SelectBone("NPC L Calf [LClf]");
-                    break;
-                case Keys.B:
-                    SelectBone("NPC R Foot [Rft ]");
-                    break;
-                case Keys.N:
-                    SelectBone("NPC L Foot [Lft ]");
-                    break;
-                case Keys.Q:
-                    RotateAxis(-10, 0, new SharpDX.Vector3(1, 0, 0));
-                    break;
-                case Keys.W:
-                    RotateAxis(10, 0, new SharpDX.Vector3(1, 0, 0));
-                    break;
-                case Keys.A:
-                    RotateAxis(-10, 0, new SharpDX.Vector3(0, 1, 0));
-                    break;
-                case Keys.S:
-                    RotateAxis(10, 0, new SharpDX.Vector3(0, 1, 0));
-                    break;
-                case Keys.Z:
-                    RotateAxis(-10, 0, new SharpDX.Vector3(0, 0, 1));
-                    break;
-                case Keys.X:
-                    RotateAxis(10, 0, new SharpDX.Vector3(0, 0, 1));
-                    break;
+        /// Rotation step for keyboard rotation (degrees). Shift = fine (x0.2).
+        public float KeyRotationStepDeg = 3f;
 
-            }
+        /// Rotates the selected bone about its own axis by KeyRotationStepDeg * sign.
+        public void RotateSelectedStep(Vector3 axis, int sign, bool fine)
+        {
+            hkaBone bone = selected_bone;
+            if (bone == null)
+                return;
+            float deg = KeyRotationStepDeg * sign * (fine ? 0.2f : 1f);
+            bone.patch.rotation *= Quaternion.RotationAxis(axis, MathUtil.DegreesToRadians(deg));
+        }
+
+        public string SelectedBoneName { get { return selected_bone == null ? null : selected_bone.name; } }
+
+        /// Local translation and Euler rotation (degrees) of the selected bone with its edit applied.
+        public bool GetSelectedBoneValues(out Vector3 translation, out Vector3 eulerDeg)
+        {
+            translation = Vector3.Zero; eulerDeg = Vector3.Zero;
+            if (selected_bone == null)
+                return false;
+            Transform t = Transform.Compose(selected_bone.local, selected_bone.patch);
+            translation = t.translation;
+            eulerDeg = EulerAngles.FromQuaternion(t.rotation);
+            return true;
+        }
+
+        /// Sets the selected bone to the given local translation / Euler rotation (undoable).
+        public void SetSelectedBoneValues(Vector3 translation, Vector3 eulerDeg)
+        {
+            hkaBone bone = selected_bone;
+            if (bone == null)
+                return;
+            EndBoneCommand();
+            BeginBoneCommand();
+            Transform p = Transform.SolvePatch(bone.local, bone.patch, translation, EulerAngles.ToQuaternion(eulerDeg));
+            bone.patch.translation = p.translation;
+            bone.patch.rotation = p.rotation;
+            EndBoneCommand();
         }
 
 
