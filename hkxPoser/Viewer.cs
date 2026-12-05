@@ -207,114 +207,40 @@ namespace hkxPoser
         }
 
 
+        Transform[] Patches()
+        {
+            var patches = new Transform[skeleton.bones.Length];
+            for (int i = 0; i < patches.Length; i++)
+                patches[i] = skeleton.bones[i].patch;
+            return patches;
+        }
+
         public void ApplyPatchToAnimation()
         {
-            foreach (hkaPose pose in anim.pose)
-            {
-                int nbones = System.Math.Min(skeleton.bones.Length, pose.transforms.Length);
-                for (int i = 0; i < nbones; i++)
-                {
-                    pose.transforms[i] = Transform.Compose(pose.transforms[i], skeleton.bones[i].patch);
-                }
-            }
+            AnimOps.Bake(anim, Patches(), 0, anim.pose.Length - 1);
             ClearPatch();
             command_man.ClearCommands();
         }
 
         public void makeToAnimation(int toFrame)
         {
-
-            if (startFrame >= toFrame)
-            {
-                string caption = "Error Detected in Input";
-                MessageBoxButtons buttons = MessageBoxButtons.OK;
-                MessageBox.Show("Failed to make animation", caption, buttons);
-                return;
-            }
-
-            hkaPose pose = anim.pose[startFrame];
-            hkaPose toPose = anim.pose[toFrame];
-            int nbones = System.Math.Min(skeleton.bones.Length, pose.transforms.Length);
-            for (int i = 0; i < nbones; i++)
-            {
-                for (int frame = startFrame + 1; frame < toFrame; ++frame)
-                {
-                    if (!skeleton.bones[i].patch.IsIdentityPatch)
-                    {
-                        Transform toTransfrom = Transform.Compose(toPose.transforms[i], skeleton.bones[i].patch);
-                        Transform fromTransfrom = pose.transforms[i];
-                        float ratio = (float)(frame - startFrame) / (float)(toFrame - startFrame);
-                        Quaternion rotation = Quaternion.Slerp(fromTransfrom.rotation, toTransfrom.rotation, ratio);
-                        Vector3 trans = fromTransfrom.translation + (toTransfrom.translation - fromTransfrom.translation) * ratio;
-                        anim.pose[frame].transforms[i] = new Transform(trans, rotation, 1.0f);
-                    }
-
-
-                }
-            }
-
-
-
-            for (int frame = toFrame; frame < anim.pose.Length; ++frame)
-            {
-                pose = anim.pose[frame];
-                nbones = System.Math.Min(skeleton.bones.Length, pose.transforms.Length);
-                for (int i = 0; i < nbones; i++)
-                {
-                    pose.transforms[i] = Transform.Compose(pose.transforms[i], skeleton.bones[i].patch);
-                }
-            }
-
-            ClearPatch();
-            command_man.ClearCommands();
+            MakeInbetween(toFrame, false);
         }
-
-
 
         public void makeToAnimationBezier(int toFrame)
         {
+            MakeInbetween(toFrame, true);
+        }
 
+        /// Inbetween from StartFrame to toFrame (see AnimOps.Inbetween).
+        void MakeInbetween(int toFrame, bool ease)
+        {
             if (startFrame >= toFrame)
             {
-                string caption = "Error Detected in Input";
-                MessageBoxButtons buttons = MessageBoxButtons.OK;
-                MessageBox.Show("Failed to make animation", caption, buttons);
+                MessageBox.Show("Failed to make animation", "Error Detected in Input", MessageBoxButtons.OK);
                 return;
             }
-
-            hkaPose pose = anim.pose[startFrame];
-            hkaPose toPose = anim.pose[toFrame];
-            int nbones = System.Math.Min(skeleton.bones.Length, pose.transforms.Length);
-            for (int i = 0; i < nbones; i++)
-            {
-                for (int frame = startFrame + 1; frame < toFrame; ++frame)
-                {
-                    if (!skeleton.bones[i].patch.IsIdentityPatch)
-                    {
-                        Transform toTransfrom = Transform.Compose(toPose.transforms[i], skeleton.bones[i].patch);
-                        Transform fromTransfrom = pose.transforms[i];
-                        float ratio = (float)(frame - startFrame) / (float)(toFrame - startFrame);
-                        ratio = ratio * ratio * (3f - 2f * ratio); // Bezier 0.33,0, 0.66,1
-                        Quaternion rotation = Quaternion.Slerp(fromTransfrom.rotation, toTransfrom.rotation, ratio);
-                        Vector3 trans = fromTransfrom.translation + (toTransfrom.translation - fromTransfrom.translation) * ratio;
-                        anim.pose[frame].transforms[i] = new Transform(trans, rotation, 1.0f);
-                    }
-
-
-                }
-            }
-
-            for (int frame = toFrame; frame < anim.pose.Length; ++frame)
-            {
-                pose = anim.pose[frame];
-                nbones = System.Math.Min(skeleton.bones.Length, pose.transforms.Length);
-                for (int i = 0; i < nbones; i++)
-                {
-                    pose.transforms[i] = Transform.Compose(pose.transforms[i], skeleton.bones[i].patch);
-                }
-            }
-
-
+            AnimOps.Inbetween(anim, Patches(), startFrame, toFrame, ease);
             ClearPatch();
             command_man.ClearCommands();
         }
@@ -322,24 +248,8 @@ namespace hkxPoser
         /// Deletes frames StartFrame..toFrame. Returns false if the range is invalid.
         public bool deleteAnimationFrame(int toFrame)
         {
-            hkaPose[] pose1;
-            int length = anim.pose.Length - (toFrame - startFrame + 1);
-            if (length < 1 || startFrame >= toFrame)
+            if (startFrame >= toFrame || !AnimOps.DeleteRange(anim, startFrame, toFrame))
                 return false;
-            pose1 = new hkaPose[length];
-            for (int i = 0; i < startFrame; i++)
-            {
-                pose1[i] = anim.pose[i];
-            }
-
-            for (int i = toFrame + 1; i < anim.pose.Length; i++)
-            {
-                pose1[startFrame + i - toFrame - 1] = anim.pose[i];
-            }
-            anim.numOriginalFrames = pose1.Length;
-            // keep the time per frame: scale by remaining frames (was: by deleted frames)
-            anim.duration = anim.duration * ((float)length / (float)anim.pose.Length);
-            anim.pose = pose1;
             // the frame count changed; the form updates the timeline and shows its current frame
             if (LoadAnimationEvent != null)
                 LoadAnimationEvent(this, new AnimationChangedEventArgs(false));
@@ -366,62 +276,38 @@ namespace hkxPoser
             return Path.Combine(Application.StartupPath, @"tmp\" + basename + ".bin");
         }
 
-        public void LoadAnimation_1(string source_file, string hctout_file)
-        {
-            string raw_file = CreateRawFileName(source_file);
-            {
-                ProcessStartInfo info = new ProcessStartInfo(
-                        Path.Combine(Application.StartupPath, @"bin\hkdump-bin.exe"),
-                        EscapeFileName(hctout_file) + " -o " + EscapeFileName(raw_file));
-                info.UseShellExecute = false;
-                info.WorkingDirectory = Application.StartupPath; // hct.exe needs win32.hko here
-                info.RedirectStandardOutput = true;
-
-                Process process = Process.Start(info);
-                Console.WriteLine(process.StandardOutput.ReadToEnd());
-                process.WaitForExit();
-                if (process.ExitCode == 0) // successful
-                {
-                    if (anim.Load(raw_file))
-                    {
-                        LoadAnimationSuccessful(source_file);
-                    }
-                }
-            }
-        }
-
         public static string CreateHctOutputFileName(string file)
         {
             string basename = Path.GetFileNameWithoutExtension(file);
             return Path.Combine(Application.StartupPath, @"win32\" + basename + ".hkx");
         }
 
-        public void LoadAnimation(string source_file)
+        /// Loads an .hkx through the Havok tools. Returns false (and keeps the current animation) on failure.
+        public bool LoadAnimation(string source_file)
         {
             string hctout_file = CreateHctOutputFileName(source_file);
-            {
-                ProcessStartInfo info = new ProcessStartInfo(
-                        Path.Combine(Application.StartupPath, @"bin\hct.exe"),
-                        EscapeFileName(source_file) + " -o " + EscapeFileName(hctout_file));
-                info.UseShellExecute = false;
-                info.WorkingDirectory = Application.StartupPath; // hct.exe needs win32.hko here
-                info.RedirectStandardOutput = true;
+            string raw_file = CreateRawFileName(source_file);
+            HavokTools.Result result = HavokTools.HkxToBin(Application.StartupPath, source_file, hctout_file, raw_file);
+            Console.WriteLine(result.Output);
+            if (!result.Ok)
+                return false;
 
-                Process process = Process.Start(info);
-                Console.WriteLine(process.StandardOutput.ReadToEnd());
-                process.WaitForExit();
-                if (process.ExitCode == 0) // successful
-                {
-                    LoadAnimation_1(source_file, hctout_file);
-                }
-            }
+            var loaded = new hkaAnimation();
+            if (!loaded.Load(raw_file))
+                return false;
+            anim = loaded;
+            LoadAnimationSuccessful(source_file);
+            return true;
         }
 
         string anim_filename = "idle.hkx";
+        string anim_path = null;
 
         void LoadAnimationSuccessful(string source_file)
         {
             this.anim_filename = Path.GetFileName(source_file);
+            this.anim_path = File.Exists(source_file) && source_file.EndsWith(".hkx", StringComparison.OrdinalIgnoreCase)
+                ? Path.GetFullPath(source_file) : null;
             this.startFrame = 0;
 
             AssignAnimationPose(0);
@@ -430,6 +316,8 @@ namespace hkxPoser
         }
 
         public string AnimationFileName { get { return anim_filename; } }
+        /// Full path of the loaded or last saved .hkx (null for the built-in idle).
+        public string AnimationFilePath { get { return anim_path; } }
         public float Duration { get { return anim.duration; } }
         public int StartFrame { get { return startFrame; } }
 
@@ -453,16 +341,10 @@ namespace hkxPoser
             //anim.duration = 1.0f/30.0f;
             anim.Save(raw_file);
 
-            ProcessStartInfo info = new ProcessStartInfo(
-                    Path.Combine(Application.StartupPath, @"bin\hkconv.exe"),
-                    EscapeFileName(raw_file) + " -o " + EscapeFileName(dest_file));
-            info.UseShellExecute = false;
-            info.WorkingDirectory = Application.StartupPath;
-            info.RedirectStandardOutput = true;
-
-            Process process = Process.Start(info);
-            Console.WriteLine(process.StandardOutput.ReadToEnd());
-            process.WaitForExit();
+            HavokTools.Result result = HavokTools.BinToHkx(Application.StartupPath, raw_file, dest_file);
+            Console.WriteLine(result.Output);
+            if (result.Ok)
+                anim_path = Path.GetFullPath(dest_file);
         }
 
         SimpleCamera camera = new SimpleCamera();
@@ -739,29 +621,19 @@ namespace hkxPoser
                     return 0;
                 hkaTemp.Read(br);
             }
-            if (hkaTemp.numTransforms != anim.numTransforms || hkaTemp.numFloats != anim.numFloats)
+            try
             {
-                MessageBox.Show(string.Format(
-                    "The exported clip has {0} bone tracks / {1} float tracks, but this animation has {2} / {3}.",
-                    hkaTemp.numTransforms, hkaTemp.numFloats, anim.numTransforms, anim.numFloats),
-                    "hkxPoser", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AnimOps.InsertClip(anim, hkaTemp.pose, idx);
+            }
+            catch (ArgumentException e)
+            {
+                MessageBox.Show(e.Message, "hkxPoser", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return 0;
             }
 
-            int length = hkaTemp.pose.Length;
-            hkaPose[] newPoses = new hkaPose[length + anim.pose.Length];
-
-            Array.Copy(anim.pose, newPoses, idx + 1);
-            Array.Copy(anim.pose, idx + 1, newPoses, idx + length + 1, newPoses.Length - idx - length - 1);
-            Array.Copy(hkaTemp.pose, 0, newPoses, idx + 1, length);
-            int orgLength = anim.pose.Length;
-            anim.pose = newPoses;
-            anim.numOriginalFrames = newPoses.Length;
-            anim.duration = anim.duration * (float)newPoses.Length / (float)orgLength;
-
             if (LoadAnimationEvent != null)
                 LoadAnimationEvent(this, new AnimationChangedEventArgs(false));
-            return length;
+            return hkaTemp.pose.Length;
         }
 
         public void importPose()

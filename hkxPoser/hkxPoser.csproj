@@ -103,6 +103,8 @@
     <Compile Include="TextureCollection.cs" />
     <Compile Include="TextureLoader.cs" />
     <Compile Include="Viewer.cs" />
+    <Compile Include="Core\AnimOps.cs" />
+    <Compile Include="Core\HavokTools.cs" />
     <Compile Include="EditorActions.cs" />
     <Compile Include="KeymapForm.cs">
       <SubType>Form</SubType>
