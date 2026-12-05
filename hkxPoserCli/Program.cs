@@ -27,6 +27,12 @@ read
 edit
   apply  <file> <edits.json> -o <out.hkx|out.bin> [--force]
                                                run edit operations, save the result
+picture
+  render <file> -o <out.png> [--frames 0,30,60 | A-B --step K] [--views front,side,top,back]
+         [--ghost <file2> [--ghost-frame N]] [--labels] [--yaw DEG] [--cell PX] [--set ...]
+                                               skeleton diagram: rows = frames, columns = views
+  render <file> -o <out.png> --mesh [--frames ...] [--views front,side,back,<deg>]
+                                               body mesh rendered by hkxPoser.exe (off screen)
 
 options
   -o, --out <path>     write the JSON (read commands) or the animation (apply) to a file
@@ -55,7 +61,7 @@ exit code: 0 ok, 1 error (message on stderr), 2 usage";
             try
             {
                 var ctx = new Context(args);
-                bool isApply = args.Command == "apply";
+                bool isApply = args.Command == "apply" || args.Command == "render"; // their -o is the output file itself
                 string outFile = isApply ? null : args.Get("out");
                 object result;
                 switch (args.Command)
@@ -67,6 +73,7 @@ exit code: 0 ok, 1 error (message on stderr), 2 usage";
                     case "export": result = Commands.Export(ctx, args); break;
                     case "diff": result = Commands.Diff(ctx, args); break;
                     case "apply": result = EditOps.Apply(ctx, args); break;
+                    case "render": result = Render.Run(ctx, args); break;
                     default:
                         Console.Error.WriteLine("unknown command '" + args.Command + "' (hkxposer-cli help)");
                         return 2;

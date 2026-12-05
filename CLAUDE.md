@@ -21,7 +21,10 @@ opparco/hkxPoser. Work branch: `refactor`.
 Use `hkxposer-cli` (installed: `D:\util\hkxPoser-sse-002\hkxposer-cli.exe`, dev: `Debug\hkxposer-cli.exe`)
 instead of the GUI when asked to inspect or change an animation:
 - `info`, `pose --frame N`, `track --bone X`, `diff --frame A --frame2 B` to understand it;
-  `apply in.hkx edits.json -o out.hkx` to change it. Conventions (Z up, +Y forward, +X right,
+  `apply in.hkx edits.json -o out.hkx` to change it.
+- `render in.hkx -o x.png --frames ...` draws the skeleton (front/side/top); `--ghost original.hkx`
+  overlays the original; `--mesh` renders the body. Read the PNG to check a pose or an edit visually
+  before reporting it done. Conventions (Z up, +Y forward, +X right,
   Euler order, units ≈ 70/m) are in `docs/cli.md` and in every `pose` output.
 - Never overwrite the user's source animation: write to a new file. Work in `.bin` between steps
   (lossless); `.hkx` output loses up to ~3° (hkconv compression).

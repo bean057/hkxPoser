@@ -55,7 +55,7 @@ namespace hkxPoserCli
         public static string Write(object value)
         {
             var sb = new StringBuilder();
-            Write(sb, value, 0);
+            Write(sb, Normalize(value), 0);
             sb.Append('\n');
             return sb.ToString();
         }
@@ -97,6 +97,29 @@ namespace hkxPoserCli
                 Write(sb, list[i], indent + 1);
             }
             sb.Append('\n').Append(end).Append(']');
+        }
+
+        /// Parsed JSON (dictionaries, object[], decimal) -> the types the writer knows.
+        static object Normalize(object value)
+        {
+            var dict = value as IDictionary<string, object>;
+            if (dict != null)
+            {
+                var o = new JObj();
+                foreach (var kv in dict) o.Add(kv.Key, Normalize(kv.Value));
+                return o;
+            }
+            if (value is object[]) return ((object[])value).Select(Normalize).ToList();
+            if (value is JObj)
+            {
+                var o = new JObj();
+                foreach (var kv in (JObj)value) o.Add(kv.Key, Normalize(kv.Value));
+                return o;
+            }
+            if (value is IList && !(value is JNum[]) && !(value is int[]))
+                return ((IList)value).Cast<object>().Select(Normalize).ToList();
+            if (value is decimal) return Convert.ToDouble(value);
+            return value;
         }
 
         /// Single-line form, or null if a nested object/array makes it too long.

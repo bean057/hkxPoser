@@ -62,6 +62,29 @@ hkxposer-cli export anim.hkx --step 10 -o anim.json               # many frames 
 Reading tips: a sitting pose has the pelvis around z ≈ 35-45 and the feet forward (+Y); standing
 pelvis ≈ 65-70, head ≈ 120. `diff` is the quickest way to see what an animation does.
 
+## Pictures: render
+
+```powershell
+hkxposer-cli render anim.hkx -o pose.png --frame 30                       # skeleton: front, side, top
+hkxposer-cli render anim.hkx -o walk.png --frames 0-38 --step 13 --views front,side
+hkxposer-cli render edited.bin -o check.png --frames 20,50 --ghost original.hkx   # before (grey) / after
+hkxposer-cli render anim.hkx -o body.png --mesh --frames 0,30 --views front,side,back,45
+```
+
+- Default: **skeleton diagram**, orthographic, drawn without the GPU. Rows = frames, columns = views
+  (`front` looking at the face, `side` from the character's right so forward points right,
+  `back`, `top` with forward up). Blue = left, red = right, grey = centre, the head circle has a line
+  toward the eyes. Floor (z = 0) as a brown line, grid every 10 units, height labels every 35.
+  One scale for the whole sheet, so sizes compare between frames and views.
+- `--ghost <file>` draws another animation (same frame, or `--ghost-frame N`) in light grey behind:
+  the quickest check of an edit. `--labels` names the main joints. `--yaw DEG` turns the character
+  before drawing. `--cell PX` = size of one picture (default 420). `--set` as for `pose`
+  (default: body + fingers).
+- `--mesh`: the body as in the editor (textured, perspective), rendered off screen by
+  `hkxPoser.exe --render` (needs the GPU and the editor's data folder). `--views` takes
+  `front`, `side`, `back` or an angle (0 = front, 90 = from the right). No floor or props are drawn.
+- The PNG path is printed as JSON (`written`). Open it to look at the pose.
+
 ## Edit: apply
 
 ```powershell
@@ -109,9 +132,10 @@ Relative paths in `file` are relative to the edits JSON.
 ## Workflow for an agent
 
 1. `info` → frame count and length. `diff --frame 0 --frame2 <last>` / `track` → what moves.
-2. `pose --frame N` for the frames that matter. Check `summary` (height, facing, hands, feet).
+2. `pose --frame N` for the frames that matter. Check `summary` (height, facing, hands, feet), and
+   `render` those frames to see the pose.
 3. Write `edits.json`; `apply ... -o work.bin` (lossless) and check with `pose` / `diff` against the
-   original. Repeat.
+   original and `render work.bin --ghost original.hkx` (look at the picture). Repeat.
 4. Convert the result: `apply work.bin none.json -o final.hkx` with `none.json` = `{"ops": []}` (or apply
    the edits straight to `.hkx`), then open it in hkxPoser to look at it (`hkxPoser.exe final.hkx`, F5 to reload).
 
