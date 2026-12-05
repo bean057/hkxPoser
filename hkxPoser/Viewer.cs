@@ -378,6 +378,100 @@ namespace hkxPoser
             swapChain.Present(0, PresentFlags.None);
         }
 
+        /// Camera looking horizontally at target from `distance` away, turned around the vertical axis.
+        /// yawDeg 0 = front (looking at the face), 90 = from the character's right, 180 = from behind.
+        public void SetCamera(float yawDeg, Vector3 target, float distance)
+        {
+            camera.Reset();
+            camera.SetAngle(new Vector3(MathUtil.PiOverTwo, 0.0f, MathUtil.Pi - MathUtil.DegreesToRadians(yawDeg)));
+            camera.SetCenter(new Vector3(target.X, target.Y, 0.0f));
+            camera.SetTranslation(0.0f, target.Z, distance);
+        }
+
+        /// Extends min/max by the character-space positions of the body bones ("NPC ...") in the current pose.
+        public void ExtendPoseBounds(ref Vector3 min, ref Vector3 max)
+        {
+            foreach (hkaBone bone in skeleton.bones)
+            {
+                if (!bone.name.StartsWith("NPC "))
+                    continue;
+                Vector3 p = bone.GetWorldCoordinate().translation;
+                min = Vector3.Min(min, p);
+                max = Vector3.Max(max, p);
+            }
+        }
+
+        /// Vertical field of view of the 3D view (radians).
+        public static float FieldOfView { get { return (float)(Math.PI / 6.0); } }
+
+        /// Renders the current pose (body only, or with the bone overlay) into a bitmap without
+        /// presenting it. Works on a form that was never shown (used by hkxPoser.exe --render).
+        public System.Drawing.Bitmap CaptureImage(bool withBones)
+        {
+            renderer3d.Render();
+            if (withBones)
+                renderer2d.Render(swapChain, ref viewport, selected_bone, anim_filename);
+
+            DeviceContext context = device.ImmediateContext;
+            using (var back = Texture2D.FromSwapChain<Texture2D>(swapChain, 0))
+            {
+                Texture2DDescription desc = back.Description;
+                var plain = new Texture2DDescription
+                {
+                    Width = desc.Width, Height = desc.Height, MipLevels = 1, ArraySize = 1, Format = desc.Format,
+                    SampleDescription = new SampleDescription(1, 0),
+                    Usage = ResourceUsage.Default, BindFlags = BindFlags.None, CpuAccessFlags = CpuAccessFlags.None,
+                };
+                Texture2D resolved = null;
+                try
+                {
+                    Texture2D source = back;
+                    if (desc.SampleDescription.Count > 1) // multisampled back buffer: resolve first
+                    {
+                        resolved = new Texture2D(device, plain);
+                        context.ResolveSubresource(back, 0, resolved, 0, desc.Format);
+                        source = resolved;
+                    }
+                    plain.Usage = ResourceUsage.Staging;
+                    plain.CpuAccessFlags = CpuAccessFlags.Read;
+                    using (var staging = new Texture2D(device, plain))
+                    {
+                        context.CopyResource(source, staging);
+                        DataBox box = context.MapSubresource(staging, 0, MapMode.Read, SharpDX.Direct3D11.MapFlags.None);
+                        try
+                        {
+                            var bmp = new System.Drawing.Bitmap(desc.Width, desc.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                            var data = bmp.LockBits(new System.Drawing.Rectangle(0, 0, desc.Width, desc.Height),
+                                System.Drawing.Imaging.ImageLockMode.WriteOnly, bmp.PixelFormat);
+                            var row = new byte[desc.Width * 4];
+                            for (int y = 0; y < desc.Height; y++)
+                            {
+                                System.Runtime.InteropServices.Marshal.Copy(box.DataPointer + y * box.RowPitch, row, 0, row.Length);
+                                for (int x = 0; x < row.Length; x += 4) // RGBA -> BGRA, opaque
+                                {
+                                    byte r = row[x];
+                                    row[x] = row[x + 2];
+                                    row[x + 2] = r;
+                                    row[x + 3] = 255;
+                                }
+                                System.Runtime.InteropServices.Marshal.Copy(row, 0, data.Scan0 + y * data.Stride, row.Length);
+                            }
+                            bmp.UnlockBits(data);
+                            return bmp;
+                        }
+                        finally
+                        {
+                            context.UnmapSubresource(staging, 0);
+                        }
+                    }
+                }
+                finally
+                {
+                    if (resolved != null) resolved.Dispose();
+                }
+            }
+        }
+
         /// <summary>
         /// viewport行列を作成します。
         /// </summary>

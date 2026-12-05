@@ -10,10 +10,14 @@ namespace hkxPoser
         /// アプリケーションのメイン エントリ ポイントです。
         /// </summary>
         [STAThread]
-        static void Main(string[] args)
+        static int Main(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+
+            // hkxPoser.exe --render ... : off-screen mesh render for hkxposer-cli (no window)
+            if (args.Length > 0 && args[0] == "--render")
+                return RenderMode.Run(args);
 
             Settings settings = Settings.Load(Path.Combine(Application.StartupPath, @"config.xml"));
             //settings.Dump();
@@ -35,6 +39,7 @@ namespace hkxPoser
                 form1.OpenPath(Path.GetFullPath(args[0]));
 
             Application.Run(form1);
+            return 0;
         }
     }
 }
