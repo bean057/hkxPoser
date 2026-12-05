@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{8B3C6E2A-5D41-4F0B-9A7E-2C1D6F4E8B90}</ProjectGuid>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>hkxPoserCli</RootNamespace>
+    <AssemblyName>hkxposer-cli</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+  </PropertyGroup>
+  <!-- Same output folders as the editor: the CLI uses bin\ (Havok tools) and resources\skeleton.bin next to it. -->
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>..\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>..\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="SharpDX, Version=4.2.0.0, Culture=neutral, PublicKeyToken=b4dcf0f35e5521f1, processorArchitecture=MSIL">
+      <HintPath>..\packages\SharpDX.4.2.0\lib\net45\SharpDX.dll</HintPath>
+    </Reference>
+    <Reference Include="SharpDX.Mathematics, Version=4.2.0.0, Culture=neutral, PublicKeyToken=b4dcf0f35e5521f1, processorArchitecture=MSIL">
+      <HintPath>..\packages\SharpDX.Mathematics.4.2.0\lib\net45\SharpDX.Mathematics.dll</HintPath>
+    </Reference>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- shared with the editor (no UI / D3D code) -->
+    <Compile Include="..\hkxPoser\hka.cs">
+      <Link>Shared\hka.cs</Link>
+    </Compile>
+    <Compile Include="..\hkxPoser\extensions\BinaryReaderMethods.cs">
+      <Link>Shared\BinaryReaderMethods.cs</Link>
+    </Compile>
+    <Compile Include="..\hkxPoser\extensions\BinaryWriterMethods.cs">
+      <Link>Shared\BinaryWriterMethods.cs</Link>
+    </Compile>
+    <Compile Include="..\hkxPoser\Core\AnimOps.cs">
+      <Link>Shared\AnimOps.cs</Link>
+    </Compile>
+    <Compile Include="..\hkxPoser\Core\HavokTools.cs">
+      <Link>Shared\HavokTools.cs</Link>
+    </Compile>
+    <Compile Include="Args.cs" />
+    <Compile Include="Bones.cs" />
+    <Compile Include="Commands.cs" />
+    <Compile Include="EditOps.cs" />
+    <Compile Include="Json.cs" />
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

@@ -1,0 +1,32 @@
+# hkxPoser (fork)
+
+Skyrim SE pose / animation editor (C# WinForms, .NET Framework 4.8, SharpDX D3D11), forked from
+opparco/hkxPoser. Work branch: `refactor`.
+
+## Layout
+- `hkxPoser/` editor (GUI). `Core/` = no-UI code shared with the CLI (`AnimOps`, `HavokTools`);
+  `hka.cs` = animation/skeleton data (hkdump .bin format) and `Transform.Compose/SolvePatch`.
+- `hkxPoserCli/` = `hkxposer-cli.exe`, JSON read/edit tool. Reference: `docs/cli.md`.
+- `tests/` round-trip test (`run-roundtrip.ps1`), manual GUI checklist.
+- `scripts/build-release.ps1` builds Release and deploys exe + cli to `D:\util\hkxPoser-sse-002`
+  (refuses while the editor runs there).
+
+## Build / test
+- MSBuild (VS 2022): `hkxPoser.sln /p:Configuration=Debug`. Old-style csproj: add new .cs files to
+  the csproj by hand (the CLI links shared files from `hkxPoser\`).
+- `tests\run-roundtrip.ps1` (selftest + 5 sample files) after touching `hka.cs` or `Core\`.
+- Debug output folder `Debug\` holds bin\ (Havok tools), resources\, data\ for running locally.
+
+## Editing animations with the CLI
+Use `hkxposer-cli` (installed: `D:\util\hkxPoser-sse-002\hkxposer-cli.exe`, dev: `Debug\hkxposer-cli.exe`)
+instead of the GUI when asked to inspect or change an animation:
+- `info`, `pose --frame N`, `track --bone X`, `diff --frame A --frame2 B` to understand it;
+  `apply in.hkx edits.json -o out.hkx` to change it. Conventions (Z up, +Y forward, +X right,
+  Euler order, units ≈ 70/m) are in `docs/cli.md` and in every `pose` output.
+- Never overwrite the user's source animation: write to a new file. Work in `.bin` between steps
+  (lossless); `.hkx` output loses up to ~3° (hkconv compression).
+- Show the result in the editor with `hkxPoser.exe out.hkx` (F5 reloads after another apply).
+
+## Havok tool quirks
+- hct.exe needs win32.hko / amd64.hko in its working directory (tool root).
+- Do not start the tools with PowerShell `Start-Process` (crash 0xC0000417); use the call operator.

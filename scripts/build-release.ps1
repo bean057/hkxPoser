@@ -5,7 +5,8 @@
 .DESCRIPTION
   1. Builds hkxPoser.sln in Release with Visual Studio's MSBuild.
   2. Backs up the installed hkxPoser.exe as hkxPoser.exe.bak-yyyyMMdd-HHmmss.
-  3. Copies only hkxPoser.exe / hkxPoser.exe.config; data, resources and bin stay untouched.
+  3. Copies only hkxPoser.exe / hkxPoser.exe.config and hkxposer-cli.exe;
+     data, resources and bin stay untouched.
 
 .EXAMPLE
   .\scripts\build-release.ps1
@@ -44,4 +45,9 @@ if (Test-Path $installed) {
 }
 Copy-Item $built $Target -Force
 Copy-Item (Join-Path $root 'Release\hkxPoser.exe.config') $Target -Force
+# command-line tool (same folder: it uses bin\ and resources\ of the install)
+foreach ($name in 'hkxposer-cli.exe', 'hkxposer-cli.exe.config') {
+    $file = Join-Path $root "Release\$name"
+    if (Test-Path $file) { Copy-Item $file $Target -Force }
+}
 Write-Host "Deployed to $Target"

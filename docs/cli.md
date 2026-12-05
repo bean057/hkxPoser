@@ -1,0 +1,125 @@
+# hkxposer-cli
+
+Command-line companion of hkxPoser: read a Skyrim SE `.hkx` animation as numbers (JSON) and edit it
+with a list of operations. Made so that scripts and Claude Code can inspect and change animations
+without the GUI.
+
+- Lives next to `hkxPoser.exe` (installed: `D:\util\hkxPoser-sse-002\hkxposer-cli.exe`) and uses the
+  same `bin\` Havok tools and `resources\skeleton.bin`.
+- Input: `.hkx` (any Havok packfile; converted with hct + hkdump-bin) or an hkdump `.bin`.
+- Output of read commands: JSON on stdout (or `-o file.json`). Errors: one line on stderr, exit code 1.
+- `apply` writes `.hkx` (hkconv, spline compressed) or `.bin` (lossless, for intermediate steps).
+- Open the result in the editor: `hkxPoser.exe out.hkx`; after another `apply` on the open file press
+  **F5** (File > Reload from Disk).
+
+## Conventions
+
+| Item | Meaning |
+|---|---|
+| Units | game units, about 70 per metre (1 unit ≈ 1.43 cm) |
+| `p` | joint position in character space: **Z up, +Y forward, +X = the character's right** |
+| `r` | local rotation, Euler degrees `[x, y, z]`, applied X then Y then Z in the parent's axes (same numbers as the Transform window) |
+| `t` | local translation from the parent joint |
+| `from_ref` / `ref_deg` | rotation away from the skeleton's reference (bind) pose, in the bone's own axes (Euler / total angle). 0 = bind pose |
+| `dir` | unit vector from the joint toward its child = which way the limb points |
+| `summary.facing` | where the hips face (perpendicular to the thigh line), `facing_yaw_deg` 0 = +Y, 90 = +X |
+| frames | 0-based, inclusive: `12`, `10-40`, `10-end`, `all` |
+| bone names | full `NPC L UpperArm [LUar]`, code `LUar`, short `L UpperArm`, index `#28`, or a part that matches one bone |
+| `--set` | `body` (default: 24 main bones), `all`, or a list `"Head,LUar,R Hand"` |
+
+Main body bones (`--set body`): Root, COM, Pelvis, Spine, Spine1, Spine2, Neck, Head,
+L/R Clavicle, UpperArm, Forearm, Hand, Thigh, Calf, Foot, Toe0.
+
+## Read commands
+
+```powershell
+hkxposer-cli info  anim.hkx                       # frames, duration, fps, tracks, annotations
+hkxposer-cli bones --set body                      # skeleton bones (index, name, short, code, parent)
+hkxposer-cli pose  anim.hkx --frame 30             # one frame: summary + body bones
+hkxposer-cli pose  anim.hkx --frame 30 --set "Head,L Hand" --quat
+hkxposer-cli track anim.hkx --bone Head --frames 0-60 --step 5    # one bone over time
+hkxposer-cli diff  anim.hkx --frame 0 --frame2 40  # what moves between two frames, biggest first
+hkxposer-cli diff  a.hkx b.hkx --frame 10          # same frame of two files
+hkxposer-cli export anim.hkx --step 10 -o anim.json               # many frames (large)
+```
+
+`pose` output (shortened):
+
+```json
+{
+  "frame": 0, "time_s": 0, "frames": 274,
+  "summary": {
+    "lowest_foot_z": 2.87, "facing": [0.17, 0.98, 0], "facing_yaw_deg": 9.9,
+    "joints": {"Pelvis": [-2.31, 0.42, 38.97], "Head": [-1.99, 9.57, 87.87], "L Hand": [-10.12, 23.21, 43.2]}
+  },
+  "bones": {
+    "NPC Head [Head]": {"r": [14.34, -1.8, -3.14], "t": [0, 0, 7.393], "from_ref": [3.4, -2.4, -2.7],
+                        "ref_deg": 4.9, "p": [-1.99, 9.57, 87.87], "dir": [-0.072, 0.946, 0.317]}
+  }
+}
+```
+
+Reading tips: a sitting pose has the pelvis around z ≈ 35-45 and the feet forward (+Y); standing
+pelvis ≈ 65-70, head ≈ 120. `diff` is the quickest way to see what an animation does.
+
+## Edit: apply
+
+```powershell
+hkxposer-cli apply in.hkx edits.json -o out.hkx [--force]
+```
+
+`edits.json` is `{"ops": [ ... ]}` (or just the array). Operations run in order on the result of
+the previous one. Unknown keys are errors (no silent typos). The input file is never changed;
+`-o` must not exist unless `--force`.
+
+| op | keys | does |
+|---|---|---|
+| `rotate` | `bone`, `deg` [x,y,z], `space` local\|parent\|world (default local), `frames` (default all), `blend_in`, `blend_out` | adds a rotation on top of the existing motion |
+| `move` | `bone`, `by` [x,y,z], `space` parent\|world\|local (default parent), `frames`, `blend_in`, `blend_out` | adds a translation |
+| `set` | `frames`/`frame` (required), `bones`: { name: { `r` \| `r_ref` \| `q`, `t` } } | sets absolute local values (`r_ref` = relative to the bind pose, like `from_ref`) |
+| `copy_pose` | `from` (frame), `to` (frames), `bones` (default all), `file` (default this animation) | copies a pose onto frames |
+| `tween` | `from`, `to`, `bones` (default all), `ease` (default true) | rebuilds the frames between from and to by interpolation (ease in/out or linear) |
+| `delete` | `frames` | removes frames, keeps the frame rate |
+| `insert` | `after` (-1 = start), `frames`, `file` (default this animation) | inserts a copy of frames after a frame |
+| `duration` | `seconds` or `fps` | sets the length (playback speed); frames stay |
+
+Spaces for `rotate` / `move`:
+- `local`: the bone's own axes (left-drag in the Transform window).
+- `parent`: the parent bone's axes, rotating about the joint itself.
+- `world`: character space (Z up, +Y forward), rotating about the joint itself.
+
+`blend_in: N` fades the edit in over N frames from the start of the range (weight 0 at the first
+frame), `blend_out: N` fades it out before the end, with ease in/out. Without blends the edit is
+applied fully on every frame of the range.
+
+Example: turn the head 20° to the left (+Z = counter-clockwise seen from above) over 10 frames and hold, lower the body 5 units,
+give the right hand a pose from another file:
+
+```json
+{ "ops": [
+  { "op": "rotate", "bone": "Head", "deg": [0, 0, 20], "space": "world", "frames": "0-end", "blend_in": 10 },
+  { "op": "move", "bone": "COM", "by": [0, 0, -5], "space": "world" },
+  { "op": "copy_pose", "file": "wave.hkx", "from": 12, "to": "40-60", "bones": ["R Hand", "R Forearm"] },
+  { "op": "tween", "from": 30, "to": 40, "bones": ["R Hand", "R Forearm"] }
+] }
+```
+
+Relative paths in `file` are relative to the edits JSON.
+
+## Workflow for an agent
+
+1. `info` → frame count and length. `diff --frame 0 --frame2 <last>` / `track` → what moves.
+2. `pose --frame N` for the frames that matter. Check `summary` (height, facing, hands, feet).
+3. Write `edits.json`; `apply ... -o work.bin` (lossless) and check with `pose` / `diff` against the
+   original. Repeat.
+4. Convert the result: `apply work.bin none.json -o final.hkx` with `none.json` = `{"ops": []}` (or apply
+   the edits straight to `.hkx`), then open it in hkxPoser to look at it (`hkxPoser.exe final.hkx`, F5 to reload).
+
+## Limits
+
+- `.hkx` output goes through hkconv spline compression: up to ~3° / 0.5 unit difference when read back.
+- Tracks are matched to skeleton bones by index (as in the editor). The bundled skeleton has 126 bones;
+  animations with another track count (e.g. 242 for XPMSE) get a `note` in `info` / `pose`, and
+  bones far down the list may be mismatched.
+- `delete` / `insert` do not move annotations (event times) or root motion yet (same as the editor).
+- Float tracks are kept as they are.
