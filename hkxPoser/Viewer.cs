@@ -286,6 +286,9 @@ namespace hkxPoser
         public bool LoadAnimation(string source_file)
         {
             string hctout_file = CreateHctOutputFileName(source_file);
+            // a file opened from the win32 folder itself would be both hct's input and output
+            if (string.Equals(Path.GetFullPath(hctout_file), Path.GetFullPath(source_file), StringComparison.OrdinalIgnoreCase))
+                hctout_file = Path.Combine(Application.StartupPath, @"tmp\" + Path.GetFileNameWithoutExtension(source_file) + ".hct.hkx");
             string raw_file = CreateRawFileName(source_file);
             HavokTools.Result result = HavokTools.HkxToBin(Application.StartupPath, source_file, hctout_file, raw_file);
             Console.WriteLine(result.Output);
