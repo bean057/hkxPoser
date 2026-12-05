@@ -103,6 +103,7 @@ the previous one. Unknown keys are errors (no silent typos). The input file is n
 | `move` | `bone`, `by` [x,y,z], `space` parent\|world\|local (default parent), `frames`, `blend_in`, `blend_out` | adds a translation |
 | `set` | `frames`/`frame` (required), `bones`: { name: { `r` \| `r_ref` \| `q`, `t` } } | sets absolute local values (`r_ref` = relative to the bind pose, like `from_ref`) |
 | `copy_pose` | `from` (frame), `to` (frames), `bones` (default all), `file` (default this animation) | copies a pose onto frames |
+| `additive` | `file` (required), `ref` (frame of `file` taken as neutral, default 0), `weight` (default 1), `bones` (default all), `exclude`, `match_length` (default true) | adds the motion of another animation (relative to its `ref` frame, in each bone's own axes) on top of this one: a static pose gets the idle's breathing/sway. With `match_length` the animation first takes the other one's frame count and duration (holding its pose); the other animation loops if this one is longer |
 | `tween` | `from`, `to`, `bones` (default all), `ease` (default true) | rebuilds the frames between from and to by interpolation (ease in/out or linear) |
 | `delete` | `frames` | removes frames, keeps the frame rate |
 | `insert` | `after` (-1 = start), `frames`, `file` (default this animation) | inserts a copy of frames after a frame |
@@ -147,6 +148,19 @@ over its end, gaze forward, head tilted toward the right shoulder):
 
 Aim parents before children (spine → neck → head, upper arm → forearm → hand): aiming a parent
 moves everything below it.
+
+Bringing a static pose to life: build the pose from frame 0 of an idle, then layer the idle back on
+top. Bones you posed far from the idle (here a raised arm) can be left out so they stay still:
+
+```json
+{ "ops": [
+  { "op": "additive", "file": "D:\\util\\hkxPoser-sse-002\\win32\\idlesitledge.hkx", "ref": 0,
+    "exclude": "L UpperArm,L Forearm,L Hand,L Finger10,L Finger20" }
+] }
+```
+
+Use the frame the pose was built from as `ref`; then a bone you did not change plays exactly as in
+the idle. A contact (hand on a ledge) can slide a little when its arm was re-aimed.
 
 ## Workflow for an agent
 

@@ -313,6 +313,31 @@ namespace hkxPoserCli
                     return new JObj { { "op", "copy_pose" }, { "from", (src ?? "this") + " #" + sf }, { "to", Range(from, to) }, { "bones", tracks.Count } };
                 }
 
+                case "additive":
+                {
+                    string src = Convert.ToString(op.Need("file"));
+                    hkaAnimation source = ctx.Load(Path.Combine(baseDir, src));
+                    int refFrame = op.Int("ref", 0);
+                    float weight = op.Has("weight") ? Json.AsFloat(op.Need("weight"), "weight") : 1f;
+                    bool match = op.Bool("match_length", true);
+                    List<int> tracks = Tracks(ctx, anim, op.Raw("bones"));
+                    object ex = op.Raw("exclude");
+                    if (ex != null)
+                    {
+                        var skip = new HashSet<int>(Tracks(ctx, anim, ex));
+                        tracks = tracks.Where(i => !skip.Contains(i)).ToList();
+                    }
+                    if (source.numTransforms != anim.numTransforms)
+                        tracks = tracks.Where(i => i < source.numTransforms).ToList();
+                    int before = anim.pose.Length;
+                    if (match && anim.pose.Length != source.pose.Length)
+                        AnimOps.MatchLength(anim, source);
+                    AnimOps.AddLayer(anim, source, refFrame, tracks, weight);
+                    return new JObj { { "op", "additive" }, { "file", src }, { "ref", refFrame }, { "weight", Json.N(weight, 3) },
+                                      { "bones", tracks.Count }, { "frames", before == anim.pose.Length ? (object)anim.pose.Length : before + " -> " + anim.pose.Length },
+                                      { "duration_s", Json.N(anim.duration, 4) } };
+                }
+
                 case "tween":
                 {
                     int a = op.Int("from", -1), b = op.Int("to", -1);
@@ -354,7 +379,7 @@ namespace hkxPoserCli
                 }
 
                 default:
-                    throw new CliError("unknown op (rotate, aim, move, set, copy_pose, tween, delete, insert, duration)");
+                    throw new CliError("unknown op (rotate, aim, move, set, copy_pose, additive, tween, delete, insert, duration)");
             }
         }
     }

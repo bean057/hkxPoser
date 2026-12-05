@@ -145,6 +145,53 @@ namespace hkxPoser
             anim.duration = anim.duration * (float)poses.Length / orgLength;
         }
 
+        /// Makes the animation as long as `source` (frame count, frame times, duration): each new frame is
+        /// a copy of the nearest old frame at the same relative position. Meant for a static pose that is
+        /// about to get a motion layer.
+        public static void MatchLength(hkaAnimation anim, hkaAnimation source)
+        {
+            int n = source.pose.Length, m = anim.pose.Length;
+            var poses = new hkaPose[n];
+            for (int f = 0; f < n; f++)
+            {
+                int g = n == 1 ? 0 : (int)Math.Round((double)f * (m - 1) / (n - 1));
+                poses[f] = ClonePose(anim.pose[g]);
+                poses[f].time = source.pose[f].time;
+            }
+            anim.pose = poses;
+            anim.numOriginalFrames = n;
+            anim.duration = source.duration;
+        }
+
+        /// Additive layer: adds the motion of `source` relative to its frame refFrame on top of this
+        /// animation, in each bone's own axes: rotation = pose * inv(ref) * source[f], translation =
+        /// pose.t + (source.t[f] - ref.t), scaled by weight. A bone that matches source's ref frame
+        /// therefore plays exactly like source. Source frames wrap around (loop) when this animation
+        /// is longer. Only tracks both animations have are touched.
+        public static void AddLayer(hkaAnimation anim, hkaAnimation source, int refFrame, IEnumerable<int> tracks, float weight)
+        {
+            CheckFrame(source, refFrame, "ref");
+            if (tracks == null)
+                tracks = AllTracks(anim);
+            Transform[] reference = source.pose[refFrame].transforms;
+            for (int f = 0; f < anim.pose.Length; f++)
+            {
+                Transform[] src = source.pose[f % source.pose.Length].transforms;
+                Transform[] tr = anim.pose[f].transforms;
+                foreach (int i in tracks)
+                {
+                    if (i >= tr.Length || i >= src.Length)
+                        continue;
+                    Quaternion d = Quaternion.Invert(reference[i].rotation) * src[i].rotation;
+                    d.Normalize();
+                    if (weight != 1f)
+                        d = Quaternion.Slerp(Quaternion.Identity, d, weight);
+                    tr[i].rotation = Quaternion.Normalize(tr[i].rotation * d);
+                    tr[i].translation += (src[i].translation - reference[i].translation) * weight;
+                }
+            }
+        }
+
         /// patch scaled by weight w (0 = nothing, 1 = full).
         public static Transform WeightedPatch(Transform patch, float w)
         {
