@@ -36,5 +36,8 @@ Menu names below are the stage-1 layout (File/Edit/Pose/Clip/Layer/Bone/View/Hel
 | 22 | F1 | Shortcut list grouped by menu; Esc closes |
 | 23 | Help > Edit keymap.xml, change a key, save, Help > Reload Keymap | Menu and F1 show the new key; a duplicate key gives a warning |
 | 24 | Delete keymap.xml, start the app | File is recreated with defaults |
+| 25 | `hkxPoser.exe some.hkx` | Starts with that file open |
+| 26 | With a file open, change it with `hkxposer-cli apply ... -o <same file> --force`, press F5, OK | Reloads, stays on the same frame, status "Reloaded ..." |
+| 27 | Clip > Inbetween, Delete Range, Insert Clip, Bake (now via Core\AnimOps) | Same results as before |
 
 Clipboard files: `<exe folder>\tmp\pose_temp.dat`, `<exe folder>\tmp\anime_temp.dat`. Keymap: `<exe folder>\keymap.xml`.

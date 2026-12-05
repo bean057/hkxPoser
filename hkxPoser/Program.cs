@@ -10,7 +10,7 @@ namespace hkxPoser
         /// アプリケーションのメイン エントリ ポイントです。
         /// </summary>
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -29,6 +29,10 @@ namespace hkxPoser
 
             form1.Show();
             form2.Show();
+
+            // hkxPoser.exe <file.hkx> opens that file
+            if (args.Length > 0)
+                form1.OpenPath(Path.GetFullPath(args[0]));
 
             Application.Run(form1);
         }

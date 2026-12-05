@@ -89,6 +89,7 @@ namespace hkxPoser
         {
             // File
             Add("File.Open", "File", "&Open...", K("Ctrl+O"), _ => OpenFile());
+            Add("File.Reload", "File", "&Reload from Disk", K("F5"), _ => ReloadFile());
             Add("File.SaveAs", "File", "&Save As...", K("Ctrl+S"), _ => SaveFile());
             Add("File.Exit", "File", "E&xit", Keys.None, _ => Close(), separator: true);
 
@@ -463,7 +464,44 @@ namespace hkxPoser
             using (var dialog = new OpenFileDialog { Filter = "hkx files|*.hkx", FilterIndex = 0 })
             {
                 if (dialog.ShowDialog(this) == DialogResult.OK)
-                    viewer.LoadAnimation(dialog.FileName);
+                    OpenPath(dialog.FileName);
+            }
+        }
+
+        /// Opens an .hkx (menu, drag & drop, command line). Shows a message on failure.
+        internal bool OpenPath(string path)
+        {
+            if (!System.IO.File.Exists(path))
+            {
+                MessageBox.Show(this, "File not found:\n" + path, "hkxPoser", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            if (!viewer.LoadAnimation(path))
+            {
+                MessageBox.Show(this, "Could not load:\n" + path + "\n\nThe Havok tools (bin\\hct.exe, hkdump-bin.exe) failed; see the console window.",
+                    "hkxPoser", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            return true;
+        }
+
+        /// Reads the current file again from disk, e.g. after hkxposer-cli changed it. Keeps the frame.
+        void ReloadFile()
+        {
+            string path = viewer.AnimationFilePath;
+            if (path == null)
+            {
+                Info("Nothing to reload (built-in idle)");
+                return;
+            }
+            if (MessageBox.Show(this, "Reload " + System.IO.Path.GetFileName(path) + " from disk?\nUnsaved changes are lost.",
+                    "hkxPoser", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+                return;
+            int frame = CurrentFrame;
+            if (OpenPath(path))
+            {
+                timeline.Value = Math.Min(frame, timeline.FrameCount - 1);
+                Info("Reloaded " + System.IO.Path.GetFileName(path));
             }
         }
 
@@ -485,7 +523,7 @@ namespace hkxPoser
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 foreach (string source_file in (string[])e.Data.GetData(DataFormats.FileDrop))
-                    viewer.LoadAnimation(source_file);
+                    OpenPath(source_file);
             }
         }
 
