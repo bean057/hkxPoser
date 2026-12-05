@@ -285,6 +285,16 @@ namespace hkxPoser
         /// Loads an .hkx through the Havok tools. Returns false (and keeps the current animation) on failure.
         public bool LoadAnimation(string source_file)
         {
+            if (source_file.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+            {
+                // hkdump .bin (e.g. hkxposer-cli work file): no Havok conversion needed
+                var direct = new hkaAnimation();
+                if (!File.Exists(source_file) || !direct.Load(source_file))
+                    return false;
+                anim = direct;
+                LoadAnimationSuccessful(source_file);
+                return true;
+            }
             string hctout_file = CreateHctOutputFileName(source_file);
             // a file opened from the win32 folder itself would be both hct's input and output
             if (string.Equals(Path.GetFullPath(hctout_file), Path.GetFullPath(source_file), StringComparison.OrdinalIgnoreCase))

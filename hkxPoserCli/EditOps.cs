@@ -186,6 +186,54 @@ namespace hkxPoserCli
                     return new JObj { { "op", "rotate" }, { "bone", ctx.Bones.Name(bone) }, { "frames", Range(from, to) }, { "space", space } };
                 }
 
+                case "aim":
+                {
+                    int bone = Track(ctx, anim, Convert.ToString(op.Need("bone")));
+                    Vector3 target = Json.AsVector3(op.Need("dir"), "dir");
+                    if (target.LengthSquared() < 1e-8f) throw new CliError("\"dir\" must not be zero");
+                    target.Normalize();
+                    int child;
+                    if (op.Has("child")) child = ctx.Bones.Find(Convert.ToString(op.Need("child")));
+                    else
+                    {
+                        List<int> kids = ctx.Bones.DirectionChildren(bone);
+                        if (kids.Count == 0)
+                            throw new CliError("'" + ctx.Bones.Name(bone) + "' has no single child to aim with; give \"child\"");
+                        child = kids[0];
+                    }
+                    int up = child;
+                    while (up >= 0 && up != bone) up = ctx.Skeleton.parentIndices[up];
+                    if (up != bone) throw new CliError("\"child\" " + ctx.Bones.Name(child) + " is not below " + ctx.Bones.Name(bone));
+                    op.Frames(anim, out from, out to);
+                    int blendIn = op.Int("blend_in", 0), blendOut = op.Int("blend_out", 0);
+                    float maxTurn = 0f;
+                    for (int f = from; f <= to; f++)
+                    {
+                        float w = AnimOps.BlendWeight(f, from, to, blendIn, blendOut);
+                        if (w <= 0f) continue;
+                        Transform[] world = AnimOps.WorldPose(ctx.Skeleton, AnimOps.LocalPose(ctx.Skeleton, anim.pose[f]));
+                        Vector3 cur = world[child].translation - world[bone].translation;
+                        if (cur.LengthSquared() < 1e-8f) throw new CliError("child is at the joint; cannot aim");
+                        cur.Normalize();
+                        float dot = Math.Max(-1f, Math.Min(1f, Vector3.Dot(cur, target)));
+                        float angle = (float)Math.Acos(dot);
+                        if (angle < 1e-5f) continue;
+                        Vector3 axis = Vector3.Cross(cur, target);
+                        if (axis.LengthSquared() < 1e-10f) // opposite: any perpendicular axis
+                            axis = Vector3.Cross(cur, Math.Abs(cur.Z) < 0.9f ? Vector3.UnitZ : Vector3.UnitX);
+                        axis.Normalize();
+                        maxTurn = Math.Max(maxTurn, angle * w);
+                        Quaternion rw = Quaternion.RotationAxis(axis, angle * w);
+                        float s;
+                        Quaternion p = ParentWorldRotation(ctx, anim, f, bone, out s);
+                        Transform t = anim.pose[f].transforms[bone];
+                        t.rotation = Quaternion.Invert(p) * rw * p * t.rotation;
+                        t.rotation.Normalize();
+                    }
+                    return new JObj { { "op", "aim" }, { "bone", ctx.Bones.Name(bone) }, { "child", ctx.Bones.Name(child) },
+                                      { "frames", Range(from, to) }, { "max_turn_deg", Json.N(maxTurn * 180f / (float)Math.PI, 1) } };
+                }
+
                 case "move":
                 {
                     int bone = Track(ctx, anim, Convert.ToString(op.Need("bone")));
@@ -306,7 +354,7 @@ namespace hkxPoserCli
                 }
 
                 default:
-                    throw new CliError("unknown op (rotate, move, set, copy_pose, tween, delete, insert, duration)");
+                    throw new CliError("unknown op (rotate, aim, move, set, copy_pose, tween, delete, insert, duration)");
             }
         }
     }

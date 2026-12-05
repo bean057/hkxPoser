@@ -83,6 +83,7 @@ hkxposer-cli render anim.hkx -o body.png --mesh --frames 0,30 --views front,side
 - `--mesh`: the body as in the editor (textured, perspective), rendered off screen by
   `hkxPoser.exe --render` (needs the GPU and the editor's data folder). `--views` takes
   `front`, `side`, `back` or an angle (0 = front, 90 = from the right). No floor or props are drawn.
+  Works on `.bin` work files too (the editor reads hkdump `.bin` directly).
 - The PNG path is printed as JSON (`written`). Open it to look at the pose.
 
 ## Edit: apply
@@ -98,6 +99,7 @@ the previous one. Unknown keys are errors (no silent typos). The input file is n
 | op | keys | does |
 |---|---|---|
 | `rotate` | `bone`, `deg` [x,y,z], `space` local\|parent\|world (default local), `frames` (default all), `blend_in`, `blend_out` | adds a rotation on top of the existing motion |
+| `aim` | `bone`, `dir` [x,y,z] (character space), `child` (default: the bone's limb child), `frames`, `blend_in`, `blend_out` | turns the bone so the line joint → child points along `dir` (shortest turn, in world space). Use `child` for bones without one limb child, e.g. `"child": "R Finger20"` for a hand, `"child": "NPCEyeBone"` for the head (gaze) |
 | `move` | `bone`, `by` [x,y,z], `space` parent\|world\|local (default parent), `frames`, `blend_in`, `blend_out` | adds a translation |
 | `set` | `frames`/`frame` (required), `bones`: { name: { `r` \| `r_ref` \| `q`, `t` } } | sets absolute local values (`r_ref` = relative to the bind pose, like `from_ref`) |
 | `copy_pose` | `from` (frame), `to` (frames), `bones` (default all), `file` (default this animation) | copies a pose onto frames |
@@ -128,6 +130,23 @@ give the right hand a pose from another file:
 ```
 
 Relative paths in `file` are relative to the edits JSON.
+
+Posing from a picture: `aim` is usually easier than `rotate`, because the target is a direction you
+can read off the picture. Example (seated, leaning back, right forearm along an armrest, hand hanging
+over its end, gaze forward, head tilted toward the right shoulder):
+
+```json
+{ "ops": [
+  { "op": "aim", "bone": "Spine1", "dir": [0, -0.3, 1] },
+  { "op": "aim", "bone": "R Forearm", "dir": [0.05, 1, -0.05] },
+  { "op": "aim", "bone": "R Hand", "child": "R Finger20", "dir": [0.05, 0.4, -1] },
+  { "op": "aim", "bone": "Head", "child": "NPCEyeBone", "dir": [0, 0.93, 0.3] },
+  { "op": "rotate", "bone": "Head", "deg": [0, 14, 0], "space": "world" }
+] }
+```
+
+Aim parents before children (spine → neck → head, upper arm → forearm → hand): aiming a parent
+moves everything below it.
 
 ## Workflow for an agent
 
