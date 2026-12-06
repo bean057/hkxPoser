@@ -43,6 +43,7 @@ namespace hkxPoser
                 using (var form = new Form1(settings)) // creates the D3D device on the hidden window
                 {
                     Viewer viewer = form.viewer;
+                    viewer.SetFixedRenderSize(new Size(cell, cell)); // the window may have been clamped to the screen
                     if (!viewer.LoadAnimation(Path.GetFullPath(file)))
                         throw new ArgumentException("could not load " + file + " (Havok tools failed)");
                     List<int> frames = Frames(get("frames", "0"), step, viewer.GetNumFrames() - 1);
@@ -105,6 +106,14 @@ namespace hkxPoser
                 Console.Error.WriteLine("error: " + (e is ArgumentException || e is FormatException ? e.Message : e.ToString()));
                 return 1;
             }
+        }
+
+        /// Last resort for exceptions raised outside Run's try block (window messages, other threads):
+        /// print and exit with code 1 so the caller never waits on a dialog.
+        public static void Fail(Exception e)
+        {
+            try { Console.Error.WriteLine("error: " + (e != null ? e.ToString() : "unknown failure")); Console.Error.Flush(); }
+            finally { Environment.Exit(1); }
         }
 
         static string YawName(float yaw)

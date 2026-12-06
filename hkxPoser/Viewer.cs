@@ -115,11 +115,32 @@ namespace hkxPoser
         {
             System.Console.WriteLine("Viewer.form_Resize");
 
+            // Windows can resize the window while it is being created (a window taller than the
+            // screen is shrunk in WM_CREATE), i.e. before the swap chain exists.
+            if (swapChain == null || fixedSize.HasValue)
+                return;
+            System.Drawing.Size clientSize = control.ClientSize;
+            if (clientSize.Width <= 0 || clientSize.Height <= 0) // minimized
+                return;
+            ResizeTarget(clientSize);
+        }
+
+        System.Drawing.Size? fixedSize;
+
+        /// Renders at this size from now on, whatever the window's size (hkxPoser.exe --render: the
+        /// hidden window may be smaller than the requested image when the screen is small).
+        public void SetFixedRenderSize(System.Drawing.Size size)
+        {
+            fixedSize = size;
+            ResizeTarget(size);
+        }
+
+        void ResizeTarget(System.Drawing.Size size)
+        {
             renderer2d.DiscardDeviceResources();
             renderer3d.DiscardDeviceResources();
 
-            System.Drawing.Size clientSize = control.ClientSize;
-            CreateViewportAndProjection(ref clientSize);
+            CreateViewportAndProjection(ref size);
 
             SwapChainDescription desc = swapChain.Description;
             swapChain.ResizeBuffers(desc.BufferCount, viewport.Width, viewport.Height, desc.ModeDescription.Format, desc.Flags);
