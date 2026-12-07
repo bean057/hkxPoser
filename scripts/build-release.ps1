@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Build hkxPoser (Release) and deploy the exe to the installed tool folder.
 
@@ -50,4 +50,9 @@ foreach ($name in 'hkxposer-cli.exe', 'hkxposer-cli.exe.config') {
     $file = Join-Path $root "Release\$name"
     if (Test-Path $file) { Copy-Item $file $Target -Force }
 }
+# shaders the editor compiles at start (props.fx: floor grid and scene props; shader.fx is not replaced)
+foreach ($name in 'props.fx') {
+    Copy-Item (Join-Path $root "Release\$name") $Target -Force
+}
+New-Item -ItemType Directory -Force (Join-Path $Target 'data\props') | Out-Null
 Write-Host "Deployed to $Target"

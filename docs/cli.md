@@ -82,9 +82,60 @@ hkxposer-cli render anim.hkx -o body.png --mesh --frames 0,30 --views front,side
   (default: body + fingers).
 - `--mesh`: the body as in the editor (textured, perspective), rendered off screen by
   `hkxPoser.exe --render` (needs the GPU and the editor's data folder). `--views` takes
-  `front`, `side`, `back` or an angle (0 = front, 90 = from the right). No floor or props are drawn.
+  `front`, `side`, `back` or an angle (0 = front, 90 = from the right).
   Works on `.bin` work files too (the editor reads hkdump `.bin` directly).
+- `--scene <file.scene.xml>` draws reference objects (walls, stools, counters, furniture) with
+  the character: shaded see-through shapes in the skeleton diagram (faces seen edge-on as lines),
+  solid colours in `--mesh`. Props within 35 units of the body join the framing (never higher
+  than the body). `--floor` adds the floor grid to `--mesh` (on also when the scene says `floor="true"`).
 - The PNG path is printed as JSON (`written`). Open it to look at the pose.
+
+## Scenes: props around the character
+
+A scene is a small XML file, normally `<animation>.scene.xml` next to the animation (the editor
+loads it with the animation; View > Props & Scene edits and saves it). It is never written into
+the `.hkx`.
+
+```xml
+<scene floor="true">
+  <prop name="Wall"  kind="box" size="210 10 196" position="0 -45 0" color="#999A9E" opacity="0.45" />
+  <prop name="Stool" kind="nif" path="furniture\woodenbarstool01.nif" marker="0" opacity="0.7" />
+  <prop name="Bar"   kind="nif" path="clutter\barset\barstraight01.nif" position="0 45 0" />
+  <prop name="Seat"  kind="cylinder" size="25 25 52" position="0 -8 0" />
+</scene>
+```
+
+- Character space: Z up, +Y = where the character faces, origin = the character's root on the floor,
+  70 units ≈ 1 m.
+- `kind="box"`: `size` = width (X) depth (Y) height (Z), origin at the bottom centre.
+  `kind="cylinder"`: `size` = diameter, unused, height. `kind="nif"`: a Skyrim SE / VR mesh;
+  `path` is relative to `<exe>\data\props\` (or absolute). Static geometry only (skinned and hidden
+  shapes, editor markers and collision are skipped). Skyrim LE meshes must be converted first.
+- `marker="N"`: furniture marker N of the nif (from `props info`). The prop is placed so that the
+  character's root stands on the marker, facing its heading. Only X/Y of the marker are used: sit and
+  sleep animations already lift the pelvis to the seat / mattress (checked: vanilla `aobarstoolidle`
+  on `woodenbarstool01`, chair sits on `commonchair01`), so the root stays on the floor.
+- `position`, `rotation` (degrees, X then Y then Z, fixed axes), `scale` (nif), `color` `#RRGGBB`,
+  `opacity` 0.05-1, `visible`: applied after the marker alignment, in character space.
+- Built-in shapes (`props presets`, and the editor's Add Shape): Wall, Stool, Bar Counter,
+  Chair Seat, Bed, Table, Box, Step.
+
+```powershell
+hkxposer-cli props list --filter furniture,stool        # vanilla meshes in the game's Meshes*.bsa
+hkxposer-cli props extract meshes\furniture\woodenbarstool01.nif clutter\barset\barstraight01.nif
+hkxposer-cli props info furniture\woodenbarstool01.nif   # size, shapes, markers (sit / sleep / lean)
+hkxposer-cli render pose.hkx -o check.png --mesh --scene pose.scene.xml --views front,side,45
+```
+
+- `props` finds the game's Data folder from the registry (Skyrim VR first, then SE) or `--data <folder>`.
+  Archives: v104 (LE, zlib) and v105 (SE / VR, LZ4). Extracted files go to `<exe>\data\props\`.
+- Useful vanilla meshes: stools `furniture\woodenbarstool01.nif` (seat 47); bar counter
+  `clutter\barset\barstraight01.nif` (64 wide, 78 high, overhang toward -Y: put it at +Y in front of
+  a stool, no rotation) and `barcornerin01 / out01 / left01 / right01`; counters `clutter\counterset\*`;
+  chairs `furniture\common\commonchair01.nif` (seat 34), `furniture\noble\noblechair01.nif`;
+  benches `furniture\common\commonbench01.nif` (3 markers); beds `furniture\common\commonbed01.nif`,
+  `furniture\noble\noblebedsingle01.nif` (mattress 37); lean markers `furniture\counterleanmarker.nif`,
+  `furniture\wallleanmarker.nif` (markers only, no geometry: add a Wall / Bar Counter shape).
 
 ## Edit: apply
 

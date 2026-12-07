@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -18,7 +18,7 @@ namespace hkxPoserCli
         readonly Dictionary<string, string> options = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        static readonly HashSet<string> Flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "force", "help", "quat", "labels", "mesh" };
+        static readonly HashSet<string> Flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "force", "help", "quat", "labels", "mesh", "floor" };
 
         public Args(string[] argv)
         {

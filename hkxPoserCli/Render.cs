@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -79,14 +79,19 @@ namespace hkxPoserCli
             float yaw = args.GetInt("yaw", 0);
             bool mesh = args.Flag("mesh");
             bool force = args.Flag("force");
+            string sceneFile = args.Get("scene");
+            bool floor = args.Flag("floor");
             string setSpec = args.Get("set");
             args.CheckUnused();
 
             if (File.Exists(output) && !force)
                 throw new CliError(output + " exists (add --force to overwrite)");
 
+            if (sceneFile != null && !File.Exists(sceneFile))
+                throw new CliError("scene file not found: " + sceneFile);
             if (mesh)
-                return MeshRender(ctx, file, output, framesSpec, step, viewsSpec, cell, yaw);
+                return MeshRender(ctx, file, output, framesSpec, step, viewsSpec, cell, yaw, sceneFile, floor);
+            List<PropShape> props = sceneFile == null ? new List<PropShape>() : LoadProps(ctx, sceneFile, yaw);
 
             List<View> views = (viewsSpec ?? "front,side,top").Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).Select(s =>
             {
@@ -123,11 +128,27 @@ namespace hkxPoserCli
                 rows.Add(Tuple.Create(fig, g));
             }
 
+            // props near the figure join the framing: up to 35 units sideways past it, not higher than it
+            var propCorners = new List<Vector3>();
+            if (props.Count > 0)
+            {
+                var all = rows.SelectMany(r => new[] { r.Item1, r.Item2 }).Where(x => x != null).SelectMany(fg => drawn.Select(i => fg.P[i])).ToList();
+                Vector3 lo = all.Aggregate(new Vector3(float.MaxValue), Vector3.Min) - new Vector3(35, 35, 0);
+                Vector3 hi = all.Aggregate(new Vector3(float.MinValue), Vector3.Max) + new Vector3(35, 35, 0);
+                lo.Z = Math.Min(lo.Z, 0);
+                var ps = props.SelectMany(p => p.Triangles).ToList();
+                Vector3 pmin = Vector3.Max(ps.Aggregate(new Vector3(float.MaxValue), Vector3.Min), lo);
+                Vector3 pmax = Vector3.Min(ps.Aggregate(new Vector3(float.MinValue), Vector3.Max), hi);
+                if (pmin.X <= pmax.X && pmin.Y <= pmax.Y && pmin.Z <= pmax.Z)
+                    for (int k = 0; k < 8; k++)
+                        propCorners.Add(new Vector3((k & 1) != 0 ? pmax.X : pmin.X, (k & 2) != 0 ? pmax.Y : pmin.Y, (k & 4) != 0 ? pmax.Z : pmin.Z));
+            }
+
             // one scale for the whole sheet so sizes compare; each view centred on its own content
             var bounds = new Dictionary<View, RectangleF>();
             foreach (View v in views)
             {
-                var pts = new List<PointF>();
+                var pts = new List<PointF>(propCorners.Select(p => Project(v, p)));
                 foreach (var row in rows)
                     foreach (Figure fig in new[] { row.Item1, row.Item2 }.Where(x => x != null))
                         pts.AddRange(drawn.Select(i => Project(v, fig.P[i])));
@@ -159,6 +180,7 @@ namespace hkxPoserCli
                             Func<Vector3, PointF> toScreen = p => { PointF q = Project(v, p); return new PointF(ox + q.X * scale, oy - q.Y * scale); };
 
                             DrawGrid(g, font, v, area, header, scale, ox, oy);
+                            DrawProps(g, props, v, area, header, toScreen);
                             if (rows[r].Item2 != null)
                                 DrawFigure(g, ctx, drawn, rows[r].Item2, v, toScreen, scale, true, false, font);
                             DrawFigure(g, ctx, drawn, rows[r].Item1, v, toScreen, scale, false, labels, font);
@@ -173,6 +195,7 @@ namespace hkxPoserCli
                             g.DrawRectangle(Pens.Gainsboro, area.X, area.Y, area.Width - 1, area.Height - 1);
                         }
                     string legend = "blue = left, red = right, grey = centre" + (ghost != null ? ", light = ghost" : "") +
+                                    (props.Count > 0 ? ", shaded = scene props" : "") +
                                     (yaw != 0 ? string.Format(CultureInfo.InvariantCulture, ", turned {0} deg", yaw) : "") + "; grid 10 units, 70 = 1 m";
                     SizeF ls = g.MeasureString(legend, font);
                     g.DrawString(legend, font, Brushes.Gray, width - ls.Width - 6, height - 20);
@@ -190,6 +213,76 @@ namespace hkxPoserCli
             string note = Commands.TrackNote(ctx, anim);
             if (note != null) o["note"] = note;
             return o;
+        }
+
+        class PropShape
+        {
+            public List<Vector3> Triangles;
+            public Color Fill;
+        }
+
+        /// Scene props as character-space triangles (turned by --yaw like the figure).
+        static List<PropShape> LoadProps(Context ctx, string sceneFile, float yaw)
+        {
+            Scene.PropsDir = Path.Combine(ctx.ToolRoot, "data", "props");
+            Scene scene = Scene.Load(sceneFile);
+            Quaternion turn = Quaternion.RotationAxis(Vector3.UnitZ, MathUtil.DegreesToRadians(yaw));
+            var list = new List<PropShape>();
+            foreach (Prop p in scene.Props.Where(x => x.Visible))
+            {
+                string err;
+                if (p.IsNif && scene.GetNif(p, out err) == null)
+                    throw new CliError("scene prop '" + p.Name + "': " + err);
+                var tris = scene.WorldTriangles(p);
+                if (yaw != 0) tris = tris.Select(t => Vector3.Transform(t, turn)).ToList();
+                int a = (int)Math.Round(40 + 50 * Math.Min(1f, p.Opacity));
+                list.Add(new PropShape
+                {
+                    Triangles = tris,
+                    Fill = Color.FromArgb(Math.Min(255, a), (int)(p.Color.Red * 255), (int)(p.Color.Green * 255), (int)(p.Color.Blue * 255)),
+                });
+            }
+            return list;
+        }
+
+        /// Props seen from the view: projected triangles, far first, translucent so the figure stays visible.
+        static void DrawProps(Graphics g, List<PropShape> props, View v, System.Drawing.Rectangle area, int header, Func<Vector3, PointF> toScreen)
+        {
+            if (props.Count == 0) return;
+            g.SetClip(new System.Drawing.Rectangle(area.X, area.Y + header, area.Width, area.Height - header));
+            var old = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.None; // no seams between neighbouring triangles
+            foreach (PropShape p in props)
+            {
+                // all triangles in one path with the winding rule: the silhouette is filled once (no darker overlaps)
+                var edgeOn = new List<PointF[]>();
+                using (var path = new GraphicsPath(FillMode.Winding))
+                {
+                    for (int i = 0; i + 2 < p.Triangles.Count; i += 3)
+                    {
+                        PointF a = toScreen(p.Triangles[i]), b = toScreen(p.Triangles[i + 1]), c = toScreen(p.Triangles[i + 2]);
+                        float area2 = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+                        if (Math.Abs(area2) < 1f)
+                        {
+                            // a face seen edge-on (a board from the side): keep it as a line
+                            edgeOn.Add(new[] { a, b, c });
+                            continue;
+                        }
+                        // same orientation for every triangle, or front and back faces would cancel out
+                        path.AddPolygon(area2 > 0 ? new[] { a, b, c } : new[] { a, c, b });
+                    }
+                    using (var brush = new SolidBrush(p.Fill))
+                        g.FillPath(brush, path);
+                }
+                using (var pen = new Pen(Color.FromArgb(Math.Min(255, p.Fill.A + 60), p.Fill.R, p.Fill.G, p.Fill.B), 1.5f))
+                    foreach (PointF[] t in edgeOn)
+                    {
+                        g.DrawLine(pen, t[0], t[1]);
+                        g.DrawLine(pen, t[1], t[2]);
+                    }
+            }
+            g.SmoothingMode = old;
+            g.ResetClip();
         }
 
         static List<int> FrameList(string spec, int step, int last)
@@ -329,7 +422,8 @@ namespace hkxPoserCli
 
         // ---------------- mesh (through the editor) ----------------
 
-        static object MeshRender(Context ctx, string file, string output, string framesSpec, int step, string viewsSpec, int cell, float yaw)
+        static object MeshRender(Context ctx, string file, string output, string framesSpec, int step, string viewsSpec, int cell, float yaw,
+            string sceneFile, bool floor)
         {
             string editor = Path.Combine(ctx.ToolRoot, "hkxPoser.exe");
             if (!File.Exists(editor)) throw new CliError("hkxPoser.exe not found next to the CLI (" + editor + ")");
@@ -346,6 +440,8 @@ namespace hkxPoserCli
 
             string args = string.Format(CultureInfo.InvariantCulture, "--render \"{0}\" --out \"{1}\" --frames \"{2}\" --step {3} --yaws \"{4}\" --cell {5}",
                 Path.GetFullPath(file), Path.GetFullPath(output), framesSpec, step, string.Join(",", yaws), cell);
+            if (sceneFile != null) args += " --scene \"" + Path.GetFullPath(sceneFile) + "\"";
+            if (floor) args += " --floor";
             var info = new System.Diagnostics.ProcessStartInfo(editor, args)
             {
                 UseShellExecute = false,

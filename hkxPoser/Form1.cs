@@ -153,6 +153,20 @@ namespace hkxPoser
             Add("View.Prev10", "View", "Back 10 Frames", K("Shift+Left"), _ => StepFrames(-10));
             Add("View.FirstFrame", "View", "&First Frame", K("Home"), _ => GoToFrame(0));
             Add("View.LastFrame", "View", "&Last Frame", K("End"), _ => GoToFrame(timeline.FrameCount - 1));
+            Add("View.FloorGrid", "View", "Floor &Grid", K("Ctrl+L"), _ =>
+            {
+                viewer.Scene.Floor = !viewer.Scene.Floor;
+                viewer.Scene.Changed();
+                propsForm?.RefreshFromViewer();
+            }, separator: true, isChecked: () => viewer.Scene.Floor);
+            Add("View.Props", "View", "Props && &Scene...", K("Ctrl+P"), _ => ShowProps());
+            Add("View.ToggleProps", "View", "Show &Props", K("Ctrl+Shift+P"), _ =>
+            {
+                bool any = viewer.Scene.Props.Any(p => p.Visible);
+                foreach (Prop p in viewer.Scene.Props) p.Visible = !any;
+                viewer.Scene.Changed();
+                propsForm?.RefreshFromViewer();
+            }, isChecked: () => viewer.Scene.Props.Any(p => p.Visible));
 
             // Help
             Add("Help.Keymap", "Help", "&Keyboard Shortcuts...", K("F1"), _ => ShowKeymap());
@@ -537,6 +551,22 @@ namespace hkxPoser
         // help
         // ------------------------------------------------------------------
 
+        PropsForm propsForm;
+
+        void ShowProps()
+        {
+            if (propsForm == null || propsForm.IsDisposed)
+            {
+                propsForm = new PropsForm(viewer) { Owner = this };
+                var r = RectangleToScreen(ClientRectangle);
+                var area = Screen.FromControl(this).WorkingArea;
+                int x = r.Right + 4 + propsForm.Width <= area.Right ? r.Right + 4 : Math.Max(area.Left, r.Right - propsForm.Width - 8);
+                propsForm.Location = new System.Drawing.Point(x, Math.Max(area.Top, r.Top));
+            }
+            propsForm.Show();
+            propsForm.Activate();
+        }
+
         void ShowKeymap()
         {
             using (var f = new KeymapForm(actions))
@@ -611,7 +641,16 @@ namespace hkxPoser
                 : string.Format("In {0} (after current frame)", markIn));
 
             string bone = viewer.SelectedBoneName;
-            SetText(statusBone, bone == null ? "Bone: -" : "Bone: " + bone);
+            Vector3? bonePos = bone == null ? null : viewer.BoneWorldPosition(bone);
+            string boneText = bone == null ? "Bone: -"
+                : bonePos.HasValue ? string.Format("Bone: {0}  z {1:0.0}", bone, bonePos.Value.Z) : "Bone: " + bone;
+            if (viewer.Scene.Floor)
+            {
+                var low = viewer.LowestBone();
+                if (low != null && low.Item2 < -0.5f)
+                    boneText += string.Format("   ⚠ {0} {1:0.0} under the floor", low.Item1, -low.Item2);
+            }
+            SetText(statusBone, boneText);
             SetText(statusStep, string.Format("Step {0}°", viewer.KeyRotationStepDeg));
             SetText(statusInfo, DateTime.Now < infoUntil ? infoText : "");
         }

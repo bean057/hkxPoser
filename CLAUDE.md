@@ -26,6 +26,9 @@ instead of the GUI when asked to inspect or change an animation:
   overlays the original; `--mesh` renders the body. Read the PNG to check a pose or an edit visually
   before reporting it done. Conventions (Z up, +Y forward, +X right,
   Euler order, units ≈ 70/m) are in `docs/cli.md` and in every `pose` output.
+- Props (walls, stools, bars, furniture) for checking contact: write a `<anim>.scene.xml` and pass
+  `render --scene`; vanilla meshes come from the game BSAs via `props list / extract / info`
+  (docs/cli.md "Scenes"). Furniture markers align the character root by X/Y and heading only.
 - Never overwrite the user's source animation: write to a new file. Work in `.bin` between steps
   (lossless); `.hkx` output loses up to ~3° (hkconv compression).
 - Show the result in the editor with `hkxPoser.exe out.hkx` (F5 reloads after another apply).

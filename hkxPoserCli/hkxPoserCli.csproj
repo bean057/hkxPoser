@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <PropertyGroup>
@@ -40,6 +40,7 @@
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.Xml" />
     <Reference Include="System.Web.Extensions" />
   </ItemGroup>
   <ItemGroup>
@@ -59,12 +60,22 @@
     <Compile Include="..\hkxPoser\Core\HavokTools.cs">
       <Link>Shared\HavokTools.cs</Link>
     </Compile>
+    <Compile Include="..\hkxPoser\Core\BsaArchive.cs">
+      <Link>Shared\BsaArchive.cs</Link>
+    </Compile>
+    <Compile Include="..\hkxPoser\Core\StaticNif.cs">
+      <Link>Shared\StaticNif.cs</Link>
+    </Compile>
+    <Compile Include="..\hkxPoser\Core\Scene.cs">
+      <Link>Shared\Scene.cs</Link>
+    </Compile>
     <Compile Include="Args.cs" />
     <Compile Include="Bones.cs" />
     <Compile Include="Commands.cs" />
     <Compile Include="EditOps.cs" />
     <Compile Include="Json.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="Props.cs" />
     <Compile Include="Render.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

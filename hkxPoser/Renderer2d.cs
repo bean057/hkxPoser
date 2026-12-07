@@ -20,6 +20,10 @@ namespace hkxPoser
         SolidColorBrush xaxisBrush;
         SolidColorBrush yaxisBrush;
         SolidColorBrush zaxisBrush;
+        SolidColorBrush belowFloorBrush;
+
+        /// Floor setting (joints under the floor are marked while the grid is shown).
+        public Scene Scene { get; set; }
 
         TextFormat textFormat;
 
@@ -55,6 +59,7 @@ namespace hkxPoser
                 xaxisBrush = new SolidColorBrush(renderTarget, xaxisColor);
                 yaxisBrush = new SolidColorBrush(renderTarget, yaxisColor);
                 zaxisBrush = new SolidColorBrush(renderTarget, zaxisColor);
+                belowFloorBrush = new SolidColorBrush(renderTarget, (Color)new ColorBGRA(255, 140, 0, 255)); // orange
 
                 textFormat = new TextFormat(dwriteFactory, "Verdana", FontWeight.Bold, FontStyle.Normal, 14.0f);
             }
@@ -67,6 +72,7 @@ namespace hkxPoser
                 textFormat?.Dispose();
 
                 zaxisBrush?.Dispose();
+                belowFloorBrush?.Dispose();
                 yaxisBrush?.Dispose();
                 xaxisBrush?.Dispose();
                 selectedBoneLineBrush?.Dispose();
@@ -193,6 +199,10 @@ namespace hkxPoser
                 p0.Z = 0.0f;
 
                 DrawBoneEllipse(ref p0);
+
+                // joints under the floor (z < 0) while the floor grid is shown: orange ring
+                if (Scene != null && Scene.Floor && bone.name.StartsWith("NPC ") && bone.GetWorldCoordinate().translation.Z < -0.5f)
+                    renderTarget.DrawEllipse(new Ellipse(new Vector2(p0.X, p0.Y), 7, 7), belowFloorBrush, 2f);
             }
 
             //DrawBoneAxis(bone);

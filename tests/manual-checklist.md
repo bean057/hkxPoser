@@ -39,5 +39,11 @@ Menu names below are the stage-1 layout (File/Edit/Pose/Clip/Layer/Bone/View/Hel
 | 25 | `hkxPoser.exe some.hkx` | Starts with that file open |
 | 26 | With a file open, change it with `hkxposer-cli apply ... -o <same file> --force`, press F5, OK | Reloads, stays on the same frame, status "Reloaded ..." |
 | 27 | Clip > Inbetween, Delete Range, Insert Clip, Bake (now via Core\AnimOps) | Same results as before |
+| 28 | View > Floor Grid (Ctrl+L) on / off | Grid at z = 0, red line = X, green arrow = facing (+Y); status shows the selected bone's z |
+| 29 | Lower the COM until a foot goes under the floor | Orange rings on joints below z = 0, status "⚠ … under the floor" |
+| 30 | View > Props & Scene (Ctrl+P): Add Shape Wall, Stool, Bar Counter; change position / size / colour / opacity | Shapes appear see-through, follow the values at once |
+| 31 | Add Game Mesh, search "stool", add woodenbarstool01 | Copied to data\props, placed on its sit marker (Marker 0) |
+| 32 | Save Scene, close, open the animation again | `<name>.scene.xml` next to the animation; props come back with the animation |
+| 33 | Ctrl+Shift+P | All props hidden / shown |
 
 Clipboard files: `<exe folder>\tmp\pose_temp.dat`, `<exe folder>\tmp\anime_temp.dat`. Keymap: `<exe folder>\keymap.xml`.

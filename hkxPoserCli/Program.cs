@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text;
 
@@ -33,6 +33,12 @@ picture
                                                skeleton diagram: rows = frames, columns = views
   render <file> -o <out.png> --mesh [--frames ...] [--views front,side,back,<deg>]
                                                body mesh rendered by hkxPoser.exe (off screen)
+         [--scene <file.scene.xml>] [--floor]  draw reference objects (walls, stools, furniture) / floor grid
+props (reference objects for scenes)
+  props list [--filter furniture,chair] [--data <game Data>]   vanilla meshes in the game's BSA archives
+  props extract <meshes\path.nif>... [--force]  copy them to <exe>\data\props\
+  props info <file.nif>                         size, shapes and furniture markers (sit / sleep / lean)
+  props presets                                 built-in shapes: wall, stool, bar counter, ...
 
 options
   -o, --out <path>     write the JSON (read commands) or the animation (apply) to a file
@@ -74,6 +80,7 @@ exit code: 0 ok, 1 error (message on stderr), 2 usage";
                     case "diff": result = Commands.Diff(ctx, args); break;
                     case "apply": result = EditOps.Apply(ctx, args); break;
                     case "render": result = Render.Run(ctx, args); break;
+                    case "props": result = Props.Run(ctx, args); break;
                     default:
                         Console.Error.WriteLine("unknown command '" + args.Command + "' (hkxposer-cli help)");
                         return 2;

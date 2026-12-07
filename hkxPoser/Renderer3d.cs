@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -41,6 +41,18 @@ namespace hkxPoser
         Matrix[] bone_matrices;
         uint[] shader_flags;
 
+        // body pipeline, set again before the body is drawn (props use their own)
+        VertexShader bodyVS;
+        PixelShader bodyPS;
+        InputLayout bodyLayout;
+        RasterizerState bodyRasterizer;
+
+        /// Floor grid and reference objects drawn after the body.
+        public PropRenderer Props { get; private set; }
+
+        /// Props and floor setting to draw (null = none).
+        public Scene Scene { get; set; }
+
         public Renderer3d()
         {
             bone_matrices = new Matrix[80];
@@ -61,6 +73,20 @@ namespace hkxPoser
 
                 textureCollection?.Dispose();
                 textureLoader?.Dispose();
+
+                Props?.Dispose();
+                Props = null;
+                bodyRasterizer?.Dispose();
+                bodyLayout?.Dispose();
+                bodyPS?.Dispose();
+                bodyVS?.Dispose();
+
+                Props?.Dispose();
+                Props = null;
+                bodyRasterizer?.Dispose();
+                bodyLayout?.Dispose();
+                bodyPS?.Dispose();
+                bodyVS?.Dispose();
 
                 cb_shader_flags?.Dispose();
                 cb_mat?.Dispose();
@@ -89,10 +115,7 @@ namespace hkxPoser
                 new InputElement("BLENDINDICES", 0, Format.R8G8B8A8_UInt, 0, 3)
             };
             using (var signature = ShaderSignature.GetInputSignature(bytecode))
-            using (var layout = new InputLayout(device, signature, elements))
-            {
-                context.InputAssembler.InputLayout = layout;
-            }
+                bodyLayout = new InputLayout(device, signature, elements);
         }
 
         public void InitializeGraphics(Device device, hkaSkeleton hkaskeleton)
@@ -124,14 +147,10 @@ namespace hkxPoser
             using (var bytecode = ShaderBytecode.CompileFromFile(shader_path, "VS", "vs_4_0"))
             {
                 DefineInputLayout(bytecode);
-                using (var vertexShader = new VertexShader(device, bytecode))
-                    context.VertexShader.Set(vertexShader);
+                bodyVS = new VertexShader(device, bytecode);
             }
             using (var bytecode = ShaderBytecode.CompileFromFile(shader_path, "PS", "ps_4_0"))
-            {
-                using (var pixelShader = new PixelShader(device, bytecode))
-                    context.PixelShader.Set(pixelShader);
-            }
+                bodyPS = new PixelShader(device, bytecode);
 
             cb_wvp = new Buffer(device, Utilities.SizeOf<Matrix>(), ResourceUsage.Default, BindFlags.ConstantBuffer, CpuAccessFlags.None, ResourceOptionFlags.None, 0);
             cb_mat = new Buffer(device, Utilities.SizeOf<Matrix>() * 80, ResourceUsage.Default, BindFlags.ConstantBuffer, CpuAccessFlags.None, ResourceOptionFlags.None, Utilities.SizeOf<Matrix>());
@@ -145,8 +164,7 @@ namespace hkxPoser
 
             var rasterizerStateDescription = RasterizerStateDescription.Default();
             rasterizerStateDescription.IsFrontCounterClockwise = true;
-            using (var rasterizerState = new RasterizerState(device, rasterizerStateDescription))
-                context.Rasterizer.State = rasterizerState;
+            bodyRasterizer = new RasterizerState(device, rasterizerStateDescription);
 
             var blendStateDescription = new BlendStateDescription();
             blendStateDescription.RenderTarget[0] = new RenderTargetBlendDescription()
@@ -196,6 +214,8 @@ namespace hkxPoser
                     hkabonemapCollection.SetBoneMap(mesh);
                     nifbonemapCollection.SetBoneMap(mesh);
                 }
+
+            Props = new PropRenderer(device, Path.Combine(Application.StartupPath, @"props.fx"), cb_wvp);
 
             hkanodeMap = new Dictionary<int, int>();
 
@@ -247,9 +267,25 @@ namespace hkxPoser
             }
         }
 
+        Matrix wvp;
+
         public void Update(ref Matrix wvp)
         {
+            this.wvp = wvp;
             context.UpdateSubresource(ref wvp, cb_wvp);
+        }
+
+        void BindBodyPipeline()
+        {
+            context.InputAssembler.InputLayout = bodyLayout;
+            context.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
+            context.VertexShader.Set(bodyVS);
+            context.PixelShader.Set(bodyPS);
+            context.VertexShader.SetConstantBuffer(0, cb_wvp);
+            context.VertexShader.SetConstantBuffer(1, cb_mat);
+            context.PixelShader.SetConstantBuffer(2, cb_shader_flags);
+            context.Rasterizer.State = bodyRasterizer;
+            context.OutputMerger.SetDepthStencilState(null);
         }
 
         public Color ScreenColor { get; set; }
@@ -258,6 +294,7 @@ namespace hkxPoser
         {
             context.ClearDepthStencilView(depthView, DepthStencilClearFlags.Depth | DepthStencilClearFlags.Stencil, 1.0f, 0);
             context.ClearRenderTargetView(renderView, ScreenColor);
+            BindBodyPipeline();
 
             for (int i = 0; i < hkaskeleton.bones.Length; i++)
             {
@@ -288,6 +325,9 @@ namespace hkxPoser
 
                     context.DrawIndexed(mesh.num_triangle_points, 0, 0);
                 }
+
+            if (Props != null && Scene != null)
+                Props.Render(context, Scene, ref wvp);
 
             //swapChain.Present(1, PresentFlags.None);
         }

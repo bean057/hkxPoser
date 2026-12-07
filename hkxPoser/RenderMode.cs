@@ -25,6 +25,7 @@ namespace hkxPoser
                 for (int i = 1; i < argv.Length; i++)
                 {
                     if (argv[i] == "--bones") { opt["bones"] = "1"; continue; }
+                    if (argv[i] == "--floor") { opt["floor"] = "1"; continue; }
                     if (argv[i].StartsWith("--") && i + 1 < argv.Length) { opt[argv[i].Substring(2)] = argv[++i]; continue; }
                     if (file == null) { file = argv[i]; continue; }
                     throw new ArgumentException("unexpected argument " + argv[i]);
@@ -44,6 +45,22 @@ namespace hkxPoser
                 {
                     Viewer viewer = form.viewer;
                     viewer.SetFixedRenderSize(new Size(cell, cell)); // the window may have been clamped to the screen
+                    // only what the command line asks for: no <anim>.scene.xml picked up behind the caller's back
+                    viewer.AutoLoadScene = false;
+                    string sceneFile = get("scene", null);
+                    if (sceneFile != null)
+                    {
+                        if (!File.Exists(sceneFile)) throw new ArgumentException("scene file not found: " + sceneFile);
+                        viewer.LoadScene(sceneFile);
+                        foreach (Prop p in viewer.Scene.Props.Where(x => x.Visible && x.IsNif))
+                        {
+                            string err;
+                            if (viewer.Scene.GetNif(p, out err) == null)
+                                throw new ArgumentException("scene prop '" + p.Name + "': " + err);
+                        }
+                    }
+                    viewer.Scene.Floor = opt.ContainsKey("floor") || (sceneFile != null && viewer.Scene.Floor); // --floor, or the scene's own setting
+                    viewer.Scene.Changed();
                     if (!viewer.LoadAnimation(Path.GetFullPath(file)))
                         throw new ArgumentException("could not load " + file + " (Havok tools failed)");
                     List<int> frames = Frames(get("frames", "0"), step, viewer.GetNumFrames() - 1);
@@ -60,8 +77,28 @@ namespace hkxPoser
                     }
                     min.Z = Math.Min(min.Z - 4f, 0f);  // feet below the ankle joints; keep the floor (z = 0) in view
                     max.Z += 12f;                      // top of the head above the head joint
+                    // props near the character join the framing: sideways up to 35 units past the body,
+                    // not higher than the body (a long wall or a tall shelf would make the figure tiny)
+                    var extra = new List<SharpDX.Vector3>();
+                    SharpDX.Vector3 pmin, pmax;
+                    if (viewer.Scene.Bounds(out pmin, out pmax))
+                    {
+                        var lo = min - new SharpDX.Vector3(35f, 35f, 0f);
+                        var hi = max + new SharpDX.Vector3(35f, 35f, 0f);
+                        pmin = SharpDX.Vector3.Max(pmin, lo);
+                        pmax = SharpDX.Vector3.Min(pmax, hi);
+                        if (pmin.X <= pmax.X && pmin.Y <= pmax.Y && pmin.Z <= pmax.Z)
+                        {
+                            min = SharpDX.Vector3.Min(min, pmin);
+                            max = SharpDX.Vector3.Max(max, pmax);
+                            extra.Add(pmin); extra.Add(pmax);
+                            extra.Add(new SharpDX.Vector3(pmin.X, pmax.Y, 0)); extra.Add(new SharpDX.Vector3(pmax.X, pmin.Y, 0));
+                        }
+                    }
                     var target = (min + max) / 2f;
                     float radius = 0f;
+                    foreach (var corner in extra)
+                        radius = Math.Max(radius, new SharpDX.Vector2(corner.X - target.X, corner.Y - target.Y).Length());
                     foreach (int f in frames)
                     {
                         viewer.SetCurrentPose(f);

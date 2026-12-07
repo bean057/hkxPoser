@@ -107,7 +107,7 @@ namespace hkxPoser
                     (float)(Math.PI / 6.0),
                     (float)viewport.Width / (float)viewport.Height,
                     1.0f,
-                    500.0f,
+                    3000.0f, // room-sized scenes (walls, counters) stay in view
                     out proj);
         }
 
@@ -343,6 +343,14 @@ namespace hkxPoser
             this.anim_path = File.Exists(source_file) && source_file.EndsWith(".hkx", StringComparison.OrdinalIgnoreCase)
                 ? Path.GetFullPath(source_file) : null;
             this.startFrame = 0;
+
+            // <name>.scene.xml next to the animation: its props come with it (otherwise keep the current scene)
+            string scenePath = AutoLoadScene ? Scene.DefaultPathFor(source_file) : null;
+            if (scenePath != null && File.Exists(scenePath))
+            {
+                try { LoadScene(scenePath); }
+                catch (Exception e) { Console.WriteLine("scene: cannot load " + scenePath + ": " + e.Message); }
+            }
 
             AssignAnimationPose(0);
             if (LoadAnimationEvent != null)
@@ -621,6 +629,64 @@ namespace hkxPoser
             renderer2d.ScreenColor = settings.ScreenColor;
 
             command_man = new CommandManager();
+
+            Scene.PropsDir = Path.Combine(Application.StartupPath, @"data\props");
+            SetScene(new Scene(), null);
+        }
+
+        // ------------------------------------------------------------------
+        // scene: floor grid and reference objects (not part of the animation)
+        // ------------------------------------------------------------------
+
+        public Scene Scene { get; private set; }
+        /// File the scene was loaded from or saved to (null = not saved yet).
+        public string ScenePath { get; private set; }
+        /// Load <animation>.scene.xml when an animation with one next to it is opened.
+        public bool AutoLoadScene = true;
+        public event EventHandler SceneChanged;
+
+        public void SetScene(Scene scene, string path)
+        {
+            Scene = scene;
+            ScenePath = path;
+            renderer3d.Scene = scene;
+            renderer2d.Scene = scene;
+            SceneChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void LoadScene(string path)
+        {
+            SetScene(Scene.Load(path), Path.GetFullPath(path));
+        }
+
+        public void SaveScene(string path)
+        {
+            Scene.Save(path);
+            ScenePath = Path.GetFullPath(path);
+            SceneChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// Character-space position of a bone in the current frame (with offsets), or null.
+        public Vector3? BoneWorldPosition(string name)
+        {
+            foreach (hkaBone b in skeleton.bones)
+                if (b.name == name)
+                    return b.GetWorldCoordinate().translation;
+            return null;
+        }
+
+        /// Lowest body bone in the current frame (name, height); feet below z = 0 are under the floor.
+        public Tuple<string, float> LowestBone()
+        {
+            hkaBone low = null;
+            float z = float.MaxValue;
+            foreach (hkaBone b in skeleton.bones)
+            {
+                if (!b.name.StartsWith("NPC ") || b.name.StartsWith("NPC Root")) continue;
+                float bz = b.GetWorldCoordinate().translation.Z;
+                if (bz < z) { z = bz; low = b; }
+            }
+            return low == null ? null : Tuple.Create(low.name, z);
         }
 
         /// bone操作を開始します。
