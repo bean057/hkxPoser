@@ -4,7 +4,7 @@ using System.IO;
 namespace hkxPoser
 {
     /// Runs the Havok command-line tools under <toolRoot>\bin. No UI; used by the editor and the CLI.
-    ///   load: any .hkx -> hct.exe -> win32 packfile -> hkdump-bin.exe -> hkdump .bin (hkaAnimation)
+    ///   load: any .hkx -> hct.exe -> win32 packfile (editor: tmp\<name>.hct.hkx) -> hkdump-bin.exe -> hkdump .bin (hkaAnimation)
     ///   save: hkdump .bin -> hkconv.exe -> .hkx
     /// hct.exe needs win32.hko / amd64.hko in its working directory, so the tools run in toolRoot.
     public static class HavokTools

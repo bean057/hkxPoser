@@ -297,10 +297,12 @@ namespace hkxPoser
             return Path.Combine(Application.StartupPath, @"tmp\" + basename + ".bin");
         }
 
+        /// hct.exe's intermediate packfile. Kept in tmp\: it used to go to win32\<name>.hkx, which
+        /// silently replaced the sample animation of the same name whenever such a file was opened.
         public static string CreateHctOutputFileName(string file)
         {
             string basename = Path.GetFileNameWithoutExtension(file);
-            return Path.Combine(Application.StartupPath, @"win32\" + basename + ".hkx");
+            return Path.Combine(Application.StartupPath, @"tmp\" + basename + ".hct.hkx");
         }
 
         /// Loads an .hkx through the Havok tools. Returns false (and keeps the current animation) on failure.
@@ -317,9 +319,7 @@ namespace hkxPoser
                 return true;
             }
             string hctout_file = CreateHctOutputFileName(source_file);
-            // a file opened from the win32 folder itself would be both hct's input and output
-            if (string.Equals(Path.GetFullPath(hctout_file), Path.GetFullPath(source_file), StringComparison.OrdinalIgnoreCase))
-                hctout_file = Path.Combine(Application.StartupPath, @"tmp\" + Path.GetFileNameWithoutExtension(source_file) + ".hct.hkx");
+            Directory.CreateDirectory(Path.GetDirectoryName(hctout_file));
             string raw_file = CreateRawFileName(source_file);
             HavokTools.Result result = HavokTools.HkxToBin(Application.StartupPath, source_file, hctout_file, raw_file);
             Console.WriteLine(result.Output);
