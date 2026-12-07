@@ -367,6 +367,12 @@ namespace hkxPoser
                 StopPlay();
                 return;
             }
+            StartPlay();
+        }
+
+        /// Plays from the current frame (looping). Does nothing for a single-frame animation.
+        void StartPlay()
+        {
             if (timeline.FrameCount < 2)
                 return;
             playing = true;
@@ -482,8 +488,17 @@ namespace hkxPoser
             }
         }
 
-        /// Opens an .hkx (menu, drag & drop, command line). Shows a message on failure.
+        /// Opens an .hkx (menu, drag & drop, command line) and starts playing it from frame 0.
+        /// Shows a message on failure.
         internal bool OpenPath(string path)
+        {
+            if (!LoadPath(path))
+                return false;
+            StartPlay();
+            return true;
+        }
+
+        bool LoadPath(string path)
         {
             if (!System.IO.File.Exists(path))
             {
@@ -512,9 +527,12 @@ namespace hkxPoser
                     "hkxPoser", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
                 return;
             int frame = CurrentFrame;
-            if (OpenPath(path))
+            bool wasPlaying = playing;
+            if (LoadPath(path))
             {
                 timeline.Value = Math.Min(frame, timeline.FrameCount - 1);
+                if (wasPlaying)
+                    StartPlay(); // keep playing (from the same frame) when it was playing before
                 Info("Reloaded " + System.IO.Path.GetFileName(path));
             }
         }
