@@ -121,6 +121,7 @@ namespace hkxPoser
 
             // Layer
             Add("Layer.Bake", "Layer", "&Bake Offset to All Frames", Keys.None, _ => BakeOffset());
+            Add("Layer.AddAdditive", "Layer", "Add &Additive Layer...", K("Ctrl+Shift+A"), _ => AddAdditiveLayer(), separator: true);
 
             // Bone
             for (int i = 0; i < BoneHotkeys.GetLength(0); i++)
@@ -467,6 +468,32 @@ namespace hkxPoser
             Info("Offsets baked into all frames (undo history cleared)");
         }
 
+        /// Layer > Add Additive Layer: live preview while the dialog is open, one undo step on Apply.
+        void AddAdditiveLayer()
+        {
+            using (var f = new AdditiveLayerForm(viewer))
+            {
+                f.Previewed += (s, e) => { if (!playing) StartPlay(); };
+                PlaceBeside(f);
+                if (f.ShowDialog(this) != DialogResult.OK)
+                {
+                    Info("Additive layer cancelled");
+                    return;
+                }
+                viewer.command_man.Execute(new AnimationSnapshotCommand(viewer, f.Original, viewer.Animation));
+                Info(string.Format("Additive layer added ({0} frames). Ctrl+Z removes it", viewer.GetNumFrames()));
+            }
+        }
+
+        /// Puts a tool window to the right of the main window (or over its right edge if the screen is full).
+        void PlaceBeside(Form f)
+        {
+            var r = RectangleToScreen(ClientRectangle);
+            var area = Screen.FromControl(this).WorkingArea;
+            int x = r.Right + 4 + f.Width <= area.Right ? r.Right + 4 : Math.Max(area.Left, r.Right - f.Width - 8);
+            f.Location = new System.Drawing.Point(x, Math.Max(area.Top, Math.Min(r.Top, area.Bottom - f.Height)));
+        }
+
         void ChangeStep(int dir)
         {
             int i = Array.FindIndex(RotationSteps, s => s >= viewer.KeyRotationStepDeg - 1e-4f);
@@ -576,10 +603,7 @@ namespace hkxPoser
             if (propsForm == null || propsForm.IsDisposed)
             {
                 propsForm = new PropsForm(viewer) { Owner = this };
-                var r = RectangleToScreen(ClientRectangle);
-                var area = Screen.FromControl(this).WorkingArea;
-                int x = r.Right + 4 + propsForm.Width <= area.Right ? r.Right + 4 : Math.Max(area.Left, r.Right - propsForm.Width - 8);
-                propsForm.Location = new System.Drawing.Point(x, Math.Max(area.Top, r.Top));
+                PlaceBeside(propsForm);
             }
             propsForm.Show();
             propsForm.Activate();

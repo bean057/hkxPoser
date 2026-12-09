@@ -308,15 +308,24 @@ namespace hkxPoser
         /// Loads an .hkx through the Havok tools. Returns false (and keeps the current animation) on failure.
         public bool LoadAnimation(string source_file)
         {
+            hkaAnimation loaded = ReadAnimationFile(source_file);
+            if (loaded == null)
+                return false;
+            anim = loaded;
+            LoadAnimationSuccessful(source_file);
+            return true;
+        }
+
+        /// Reads an .hkx (through the Havok tools) or an hkdump .bin without opening it. null on failure.
+        public static hkaAnimation ReadAnimationFile(string source_file)
+        {
+            if (!File.Exists(source_file))
+                return null;
+            var loaded = new hkaAnimation();
             if (source_file.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
             {
                 // hkdump .bin (e.g. hkxposer-cli work file): no Havok conversion needed
-                var direct = new hkaAnimation();
-                if (!File.Exists(source_file) || !direct.Load(source_file))
-                    return false;
-                anim = direct;
-                LoadAnimationSuccessful(source_file);
-                return true;
+                return loaded.Load(source_file) ? loaded : null;
             }
             string hctout_file = CreateHctOutputFileName(source_file);
             Directory.CreateDirectory(Path.GetDirectoryName(hctout_file));
@@ -324,14 +333,21 @@ namespace hkxPoser
             HavokTools.Result result = HavokTools.HkxToBin(Application.StartupPath, source_file, hctout_file, raw_file);
             Console.WriteLine(result.Output);
             if (!result.Ok)
-                return false;
+                return null;
+            return loaded.Load(raw_file) ? loaded : null;
+        }
 
-            var loaded = new hkaAnimation();
-            if (!loaded.Load(raw_file))
-                return false;
-            anim = loaded;
-            LoadAnimationSuccessful(source_file);
-            return true;
+        public hkaAnimation Animation { get { return anim; } }
+        public hkaSkeleton Skeleton { get { return skeleton; } }
+
+        /// Swaps in another version of the current animation (same file: layer preview, undo/redo).
+        /// Bone offsets and Mark In are kept.
+        public void ReplaceAnimation(hkaAnimation replacement)
+        {
+            anim = replacement;
+            startFrame = Math.Min(startFrame, anim.pose.Length - 1);
+            if (LoadAnimationEvent != null)
+                LoadAnimationEvent(this, new AnimationChangedEventArgs(false));
         }
 
         string anim_filename = "idle.hkx";
@@ -943,5 +959,24 @@ namespace hkxPoser
         {
             this.startFrame = idx;
         }
+    }
+
+    /// Undo / redo of a whole-animation edit (Layer > Add Additive Layer). Keeps its own copies, so
+    /// later in-place edits of the live animation do not change what undo / redo bring back.
+    class AnimationSnapshotCommand : ICommand
+    {
+        readonly Viewer viewer;
+        readonly hkaAnimation before, after;
+
+        public AnimationSnapshotCommand(Viewer viewer, hkaAnimation before, hkaAnimation after)
+        {
+            this.viewer = viewer;
+            this.before = AnimOps.CloneAnimation(before);
+            this.after = AnimOps.CloneAnimation(after);
+        }
+
+        public bool Execute() { return true; }
+        public void Undo() { viewer.ReplaceAnimation(AnimOps.CloneAnimation(before)); }
+        public void Redo() { viewer.ReplaceAnimation(AnimOps.CloneAnimation(after)); }
     }
 }

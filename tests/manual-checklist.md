@@ -45,5 +45,9 @@ Menu names below are the stage-1 layout (File/Edit/Pose/Clip/Layer/Bone/View/Hel
 | 31 | Add Game Mesh, search "stool", add woodenbarstool01 | Copied to data\props, placed on its sit marker (Marker 0) |
 | 32 | Save Scene, close, open the animation again | `<name>.scene.xml` next to the animation; props come back with the animation |
 | 33 | Ctrl+Shift+P | All props hidden / shown |
+| 34 | Open a static pose, Layer > Add Additive Layer (Ctrl+Shift+A), Browse an idle (win32\idlesitledge.hkx) | Timeline takes the idle's length, playback starts, the pose breathes |
+| 35 | In the dialog: weight 0 / 0.5 / 2, Torso & Head, untick L Arm, change Reference frame | Preview follows each change at once; the bone count in the status line changes |
+| 36 | Apply, then Ctrl+Z, Ctrl+Y | Undo brings back the static pose and its frame count, Redo the layered one |
+| 37 | Open the dialog again, Cancel | Animation unchanged; idle, weight and bone choice remembered from last time |
 
 Clipboard files: `<exe folder>\tmp\pose_temp.dat`, `<exe folder>\tmp\anime_temp.dat`. Keymap: `<exe folder>\keymap.xml`.

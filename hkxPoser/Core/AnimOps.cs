@@ -32,6 +32,21 @@ namespace hkxPoser
             return copy;
         }
 
+        /// Copy of the animation whose frames can be edited without touching the original.
+        /// Annotations and extracted motion are shared (no edit changes them).
+        public static hkaAnimation CloneAnimation(hkaAnimation anim)
+        {
+            var copy = new hkaAnimation();
+            copy.numOriginalFrames = anim.numOriginalFrames;
+            copy.duration = anim.duration;
+            copy.pose = new hkaPose[anim.pose.Length];
+            for (int f = 0; f < anim.pose.Length; f++)
+                copy.pose[f] = ClonePose(anim.pose[f]);
+            copy.annotations = anim.annotations;
+            copy.defaultMotion = anim.defaultMotion;
+            return copy;
+        }
+
         /// Applies bone patches (editor offsets) to frames from..to.
         public static void Bake(hkaAnimation anim, Transform[] patches, int from, int to)
         {
@@ -190,6 +205,23 @@ namespace hkxPoser
                     tr[i].translation += (src[i].translation - reference[i].translation) * weight;
                 }
             }
+        }
+
+        /// The "additive" edit (CLI op and the editor's Layer > Add Additive Layer): with matchLength
+        /// the animation first takes source's frame count and duration (holding its own frames), then
+        /// AddLayer. Tracks the source does not have are skipped. Returns the tracks that were changed.
+        public static List<int> Additive(hkaAnimation anim, hkaAnimation source, int refFrame, IEnumerable<int> tracks,
+            float weight, bool matchLength)
+        {
+            CheckFrame(source, refFrame, "ref");
+            var used = new List<int>();
+            foreach (int i in tracks ?? AllTracks(anim))
+                if (i < anim.numTransforms && i < source.numTransforms)
+                    used.Add(i);
+            if (matchLength && anim.pose.Length != source.pose.Length)
+                MatchLength(anim, source);
+            AddLayer(anim, source, refFrame, used, weight);
+            return used;
         }
 
         /// patch scaled by weight w (0 = nothing, 1 = full).

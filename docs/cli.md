@@ -213,6 +213,10 @@ top. Bones you posed far from the idle (here a raised arm) can be left out so th
 Use the frame the pose was built from as `ref`; then a bone you did not change plays exactly as in
 the idle. A contact (hand on a ledge) can slide a little when its arm was re-aimed.
 
+The editor has the same operation as Layer > Add Additive Layer (Ctrl+Shift+A): pick the idle,
+reference frame, weight and bone groups, watch the live preview, Apply (one undo step). Both call
+`AnimOps.Additive`, so the same settings give the same file.
+
 ## Workflow for an agent
 
 1. `info` → frame count and length. `diff --frame 0 --frame2 <last>` / `track` → what moves.
