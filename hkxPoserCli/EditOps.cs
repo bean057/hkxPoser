@@ -334,6 +334,36 @@ namespace hkxPoserCli
                                       { "duration_s", Json.N(anim.duration, 4) } };
                 }
 
+                case "speed":
+                {
+                    op.Frames(anim, out from, out to);
+                    if (from >= to) throw new CliError("\"frames\" must cover at least 2 frames");
+                    int span = to - from, newSpan;
+                    float dt = ctx.FrameTime(anim);
+                    int given = (op.Has("factor") ? 1 : 0) + (op.Has("seconds") ? 1 : 0) + (op.Has("to_frames") ? 1 : 0);
+                    if (given != 1) throw new CliError("give one of \"factor\", \"seconds\", \"to_frames\"");
+                    if (op.Has("factor"))
+                    {
+                        float factor = Json.AsFloat(op.Need("factor"), "factor");
+                        if (!(factor > 0)) throw new CliError("\"factor\" must be positive");
+                        newSpan = (int)Math.Round(span / factor);
+                    }
+                    else if (op.Has("seconds"))
+                    {
+                        float seconds = Json.AsFloat(op.Need("seconds"), "seconds");
+                        if (!(seconds > 0)) throw new CliError("\"seconds\" must be positive");
+                        newSpan = (int)Math.Round(seconds / dt);
+                    }
+                    else
+                        newSpan = op.Int("to_frames", 0) - 1;
+                    if (newSpan < 1) throw new CliError("too fast: the range would shrink below 2 frames");
+                    int before = anim.pose.Length;
+                    AnimOps.Resample(anim, from, to, newSpan);
+                    return new JObj { { "op", "speed" }, { "frames", Range(from, to) + " -> " + Range(from, from + newSpan) },
+                                      { "factor", Json.N((double)span / newSpan, 3) }, { "now_frames", before + " -> " + anim.pose.Length },
+                                      { "duration_s", Json.N(anim.duration, 4) } };
+                }
+
                 case "mirror":
                 {
                     op.Frames(anim, out from, out to);
@@ -413,7 +443,7 @@ namespace hkxPoserCli
                 }
 
                 default:
-                    throw new CliError("unknown op (rotate, aim, move, set, copy_pose, additive, mirror, loop, tween, delete, insert, duration)");
+                    throw new CliError("unknown op (rotate, aim, move, set, copy_pose, additive, mirror, loop, speed, tween, delete, insert, duration)");
             }
         }
 

@@ -161,6 +161,7 @@ the previous one. Unknown keys are errors (no silent typos). The input file is n
 | `delete` | `frames` | removes frames, keeps the frame rate |
 | `insert` | `after` (-1 = start), `frames`, `file` (default this animation) | inserts a copy of frames after a frame |
 | `duration` | `seconds` or `fps` | sets the length (playback speed); frames stay |
+| `speed` | one of `factor` (2 = twice as fast, 0.5 = half speed), `seconds` (new length of the range), `to_frames` (new frame count of the range); `frames` (default all) | resamples the range at the same frame rate (slerp between neighbouring frames), so it plays faster or slower and the frame count changes. Frames after the range move; the range's first and last frames are kept exactly. Annotation times and root motion follow. Use it to speed up or slow down one part; `duration` changes the whole animation without new frames |
 
 Spaces for `rotate` / `move`:
 - `local`: the bone's own axes (left-drag in the Transform window).

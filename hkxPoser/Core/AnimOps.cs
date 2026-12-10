@@ -315,6 +315,96 @@ namespace hkxPoser
             }
         }
 
+        // ---------------- speed (resample) ----------------
+
+        /// Pose at a fractional frame position: bones slerp/lerp between the two nearest frames, floats lerp.
+        public static hkaPose SamplePose(hkaAnimation anim, double position)
+        {
+            int last = anim.pose.Length - 1;
+            position = Math.Max(0, Math.Min(last, position));
+            int a = (int)Math.Floor(position);
+            int b = Math.Min(a + 1, last);
+            float u = (float)(position - a);
+            if (u < 1e-6f || a == b)
+                return ClonePose(anim.pose[a]);
+            if (u > 1f - 1e-6f)
+                return ClonePose(anim.pose[b]);
+            hkaPose pa = anim.pose[a], pb = anim.pose[b];
+            var p = new hkaPose();
+            p.transforms = new Transform[pa.transforms.Length];
+            for (int i = 0; i < p.transforms.Length; i++)
+            {
+                Transform ta = pa.transforms[i], tb = pb.transforms[i];
+                p.transforms[i] = new Transform(Vector3.Lerp(ta.translation, tb.translation, u),
+                    Quaternion.Normalize(Quaternion.Slerp(ta.rotation, tb.rotation, u)), ta.scale + (tb.scale - ta.scale) * u);
+            }
+            p.floats = new float[pa.floats.Length];
+            for (int k = 0; k < p.floats.Length; k++)
+                p.floats[k] = pa.floats[k] + (pb.floats[k] - pa.floats[k]) * u;
+            return p;
+        }
+
+        /// Speed change: frames from..to (from < to) are resampled to newSpan frame steps (from..from+newSpan),
+        /// keeping the frame rate, so that part plays (to-from)/newSpan times as fast. Frames outside the
+        /// range are kept and the ones after it move. The range's end frames are kept exactly. Annotation
+        /// times and extracted root motion follow the new timing. Frame times are rewritten as f * dt.
+        public static void Resample(hkaAnimation anim, int from, int to, int newSpan)
+        {
+            CheckFrame(anim, from, "from");
+            CheckFrame(anim, to, "to");
+            if (from >= to)
+                throw new ArgumentException("the range needs at least 2 frames");
+            if (newSpan < 1)
+                throw new ArgumentException("the range must keep at least 2 frames");
+            int oldLength = anim.pose.Length, span = to - from;
+            float dt = anim.duration > 0 ? anim.duration / (oldLength - 1) : 1f / 30f;
+
+            // new frame position -> old frame position (piecewise linear)
+            Func<double, double> oldPos = g =>
+                g <= from ? g : g >= from + newSpan ? g - newSpan + span : from + (g - from) * span / (double)newSpan;
+            // old frame position -> new frame position
+            Func<double, double> newPos = f =>
+                f <= from ? f : f >= to ? f + newSpan - span : from + (f - from) * newSpan / (double)span;
+
+            int newLength = oldLength + newSpan - span;
+            var poses = new hkaPose[newLength];
+            for (int g = 0; g < newLength; g++)
+            {
+                double s = oldPos(g);
+                poses[g] = (g <= from || g >= from + newSpan) ? ClonePose(anim.pose[(int)Math.Round(s)]) : SamplePose(anim, s);
+                poses[g].time = g * dt;
+            }
+
+            var annotations = new Annotation[anim.annotations.Length];
+            for (int a = 0; a < annotations.Length; a++)
+                annotations[a] = new Annotation { time = (float)(newPos(anim.annotations[a].time / dt) * dt), text = anim.annotations[a].text };
+
+            hkaDefaultMotion m = anim.defaultMotion;
+            if (m != null && m.referenceFrameSamples != null && m.referenceFrameSamples.Length > 1)
+            {
+                // Samples are spread evenly over the motion's duration; sample the old motion at the old time.
+                Vector4[] old = m.referenceFrameSamples;
+                float oldDur = m.duration > 0 ? m.duration : anim.duration;
+                float newDur = oldDur * (newLength - 1) / (oldLength - 1);
+                int count = Math.Max(2, (int)Math.Round((old.Length - 1) * (double)(newLength - 1) / (oldLength - 1)) + 1);
+                var samples = new Vector4[count];
+                for (int s = 0; s < count; s++)
+                {
+                    double t = newDur * s / (count - 1);                       // new time
+                    double ot = oldPos(t / dt) * dt;                            // old time
+                    double x = Math.Max(0, Math.Min(old.Length - 1, ot / oldDur * (old.Length - 1)));
+                    int i0 = (int)Math.Floor(x), i1 = Math.Min(i0 + 1, old.Length - 1);
+                    samples[s] = Vector4.Lerp(old[i0], old[i1], (float)(x - i0));
+                }
+                anim.defaultMotion = new hkaDefaultMotion { up = m.up, forward = m.forward, duration = newDur, referenceFrameSamples = samples };
+            }
+
+            anim.pose = poses;
+            anim.annotations = annotations;
+            anim.numOriginalFrames = newLength;
+            anim.duration = dt * (newLength - 1);
+        }
+
         // ---------------- mirror ----------------
 
         /// Name parts that mark a side; the mirror partner of a bone is the bone whose name has them swapped.
