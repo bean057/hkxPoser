@@ -224,6 +224,97 @@ namespace hkxPoser
             return used;
         }
 
+        /// Largest difference between the first and the last frame over the given tracks (null = all):
+        /// the jump a looping animation shows when it wraps around. Havok plays the last frame at
+        /// t = duration and then continues from frame 0, so a seamless loop has last frame = first frame.
+        public class Gap
+        {
+            public float Degrees;      // largest rotation difference
+            public int DegreesTrack = -1;
+            public float Distance;     // largest local translation difference
+            public int DistanceTrack = -1;
+        }
+
+        public static Gap LoopGap(hkaAnimation anim, IEnumerable<int> tracks)
+        {
+            var gap = new Gap();
+            Transform[] a = anim.pose[0].transforms, b = anim.pose[anim.pose.Length - 1].transforms;
+            foreach (int i in tracks ?? AllTracks(anim))
+            {
+                Quaternion d = Quaternion.Invert(a[i].rotation) * b[i].rotation;
+                d.Normalize();
+                float deg = (float)(2.0 * Math.Acos(Math.Min(1.0, Math.Abs((double)d.W))) * 180.0 / Math.PI);
+                float dist = Vector3.Distance(a[i].translation, b[i].translation);
+                if (deg > gap.Degrees) { gap.Degrees = deg; gap.DegreesTrack = i; }
+                if (dist > gap.Distance) { gap.Distance = dist; gap.DistanceTrack = i; }
+            }
+            return gap;
+        }
+
+        /// Makes the animation loop seamlessly: afterwards the last frame equals the first one (see LoopGap).
+        /// The gap is added as an offset on top of the motion, faded in with ease in/out over the last
+        /// `blend` frames (weight 0 at frame last-blend, 1 at the last frame), so the motion underneath
+        /// is kept. With split the gap is shared: the end moves half way and frames 0..blend-1 move the
+        /// other half (fading out), so neither end changes as much; frame 0 then changes too.
+        /// Only the given tracks (null = all) are matched; float tracks are always matched.
+        public static void MakeLoop(hkaAnimation anim, int blend, IEnumerable<int> tracks, bool split)
+        {
+            int last = anim.pose.Length - 1;
+            if (last < 1)
+                throw new ArgumentException("a loop needs at least 2 frames");
+            int max = split ? last / 2 : last;
+            if (blend < 1 || blend > max)
+                throw new ArgumentException(string.Format("blend = {0} is outside 1..{1}{2}", blend, max,
+                    split ? " (with split, the start and the end blends must not overlap)" : ""));
+
+            var list = new List<int>(tracks ?? AllTracks(anim));
+            hkaPose first = ClonePose(anim.pose[0]), end = ClonePose(anim.pose[last]);
+
+            // Target for both ends, per track.
+            var target = new Transform[anim.numTransforms];
+            foreach (int i in list)
+            {
+                Transform a = first.transforms[i], b = end.transforms[i];
+                target[i] = split
+                    ? new Transform(Vector3.Lerp(b.translation, a.translation, 0.5f),
+                                    Quaternion.Normalize(Quaternion.Slerp(b.rotation, a.rotation, 0.5f)), b.scale)
+                    : new Transform(a);
+            }
+            var floatTarget = new float[first.floats.Length];
+            for (int k = 0; k < floatTarget.Length; k++)
+                floatTarget[k] = split ? (first.floats[k] + end.floats[k]) * 0.5f : first.floats[k];
+
+            Shift(anim, end, target, floatTarget, list, last - blend + 1, last, f => Ease((float)(f - (last - blend)) / blend));
+            if (split)
+                Shift(anim, first, target, floatTarget, list, 0, blend - 1, f => Ease((float)(blend - f) / blend));
+        }
+
+        /// Frames from..to get weight(f) of the offset that takes `basis` to `target` (weight 1 = exactly target).
+        static void Shift(hkaAnimation anim, hkaPose basis, Transform[] target, float[] floatTarget, List<int> tracks,
+            int from, int to, Func<int, float> weight)
+        {
+            for (int f = from; f <= to; f++)
+            {
+                float w = weight(f);
+                Transform[] tr = anim.pose[f].transforms;
+                float[] fl = anim.pose[f].floats;
+                foreach (int i in tracks)
+                {
+                    if (w >= 1f)
+                    {
+                        tr[i] = new Transform(target[i]);
+                        continue;
+                    }
+                    Quaternion d = Quaternion.Invert(basis.transforms[i].rotation) * target[i].rotation;
+                    d.Normalize();
+                    tr[i].rotation = Quaternion.Normalize(tr[i].rotation * Quaternion.Slerp(Quaternion.Identity, d, w));
+                    tr[i].translation += (target[i].translation - basis.transforms[i].translation) * w;
+                }
+                for (int k = 0; k < fl.Length; k++)
+                    fl[k] = w >= 1f ? floatTarget[k] : fl[k] + (floatTarget[k] - basis.floats[k]) * w;
+            }
+        }
+
         /// patch scaled by weight w (0 = nothing, 1 = full).
         public static Transform WeightedPatch(Transform patch, float w)
         {

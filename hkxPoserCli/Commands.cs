@@ -126,6 +126,7 @@ namespace hkxPoserCli
             o["float_tracks"] = anim.numFloats;
             o["skeleton_bones"] = ctx.Bones.Count;
             o["root_motion"] = anim.hasExtractedMotion;
+            o["loop_gap"] = EditOps.GapJson(ctx, AnimOps.LoopGap(anim, null));
             o["annotations"] = anim.annotations.Select(a => (object)new JObj { { "time", Json.N(a.time, 4) }, { "text", a.text } }).ToList();
             string note = TrackNote(ctx, anim);
             if (note != null) o["note"] = note;

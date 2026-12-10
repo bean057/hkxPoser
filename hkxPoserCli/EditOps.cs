@@ -334,6 +334,27 @@ namespace hkxPoserCli
                                       { "duration_s", Json.N(anim.duration, 4) } };
                 }
 
+                case "loop":
+                {
+                    int last = anim.pose.Length - 1;
+                    if (last < 1) throw new CliError("a loop needs at least 2 frames");
+                    bool split = op.Bool("split", false);
+                    int blend = op.Int("blend", Math.Max(1, Math.Min(split ? last / 2 : last, (int)Math.Round(last / 4.0))));
+                    List<int> tracks = Tracks(ctx, anim, op.Raw("bones"));
+                    object ex = op.Raw("exclude");
+                    if (ex != null)
+                    {
+                        var skip = new HashSet<int>(Tracks(ctx, anim, ex));
+                        tracks = tracks.Where(i => !skip.Contains(i)).ToList();
+                    }
+                    AnimOps.Gap before = AnimOps.LoopGap(anim, tracks);
+                    AnimOps.MakeLoop(anim, blend, tracks, split);
+                    AnimOps.Gap after = AnimOps.LoopGap(anim, tracks);
+                    return new JObj { { "op", "loop" }, { "blend", blend }, { "split", split },
+                                      { "changed", split ? Range(0, blend - 1) + ", " + Range(last - blend + 1, last) : Range(last - blend + 1, last) },
+                                      { "bones", tracks.Count }, { "gap_before", GapJson(ctx, before) }, { "gap_after", GapJson(ctx, after) } };
+                }
+
                 case "tween":
                 {
                     int a = op.Int("from", -1), b = op.Int("to", -1);
@@ -375,8 +396,20 @@ namespace hkxPoserCli
                 }
 
                 default:
-                    throw new CliError("unknown op (rotate, aim, move, set, copy_pose, additive, tween, delete, insert, duration)");
+                    throw new CliError("unknown op (rotate, aim, move, set, copy_pose, additive, loop, tween, delete, insert, duration)");
             }
+        }
+
+        static string TrackName(Context ctx, int i)
+        {
+            return i < 0 ? null : i < ctx.Bones.Count ? ctx.Bones.Name(i) : "track " + i;
+        }
+
+        /// The first-to-last frame difference as JSON (also used by info).
+        public static JObj GapJson(Context ctx, AnimOps.Gap gap)
+        {
+            return new JObj { { "deg", Json.N(gap.Degrees, 2) }, { "deg_bone", TrackName(ctx, gap.DegreesTrack) },
+                              { "move", Json.N(gap.Distance, 3) }, { "move_bone", TrackName(ctx, gap.DistanceTrack) } };
         }
     }
 }

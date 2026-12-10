@@ -33,7 +33,7 @@ L/R Clavicle, UpperArm, Forearm, Hand, Thigh, Calf, Foot, Toe0.
 ## Read commands
 
 ```powershell
-hkxposer-cli info  anim.hkx                       # frames, duration, fps, tracks, annotations
+hkxposer-cli info  anim.hkx                       # frames, duration, fps, tracks, annotations, loop_gap
 hkxposer-cli bones --set body                      # skeleton bones (index, name, short, code, parent)
 hkxposer-cli pose  anim.hkx --frame 30             # one frame: summary + body bones
 hkxposer-cli pose  anim.hkx --frame 30 --set "Head,L Hand" --quat
@@ -155,6 +155,7 @@ the previous one. Unknown keys are errors (no silent typos). The input file is n
 | `set` | `frames`/`frame` (required), `bones`: { name: { `r` \| `r_ref` \| `q`, `t` } } | sets absolute local values (`r_ref` = relative to the bind pose, like `from_ref`) |
 | `copy_pose` | `from` (frame), `to` (frames), `bones` (default all), `file` (default this animation) | copies a pose onto frames |
 | `additive` | `file` (required), `ref` (frame of `file` taken as neutral, default 0), `weight` (default 1), `bones` (default all), `exclude`, `match_length` (default true) | adds the motion of another animation (relative to its `ref` frame, in each bone's own axes) on top of this one: a static pose gets the idle's breathing/sway. With `match_length` the animation first takes the other one's frame count and duration (holding its pose); the other animation loops if this one is longer |
+| `loop` | `blend` (frames, default a quarter of the animation), `split` (default false), `bones` (default all), `exclude` | makes the last frame equal the first so the animation loops without a jump. The gap is faded in as an offset over the last `blend` frames (the motion underneath is kept). With `split` the gap is shared: the end goes half way and frames `0..blend-1` the other half, so frame 0 changes too. The result shows `gap_before` / `gap_after` |
 | `tween` | `from`, `to`, `bones` (default all), `ease` (default true) | rebuilds the frames between from and to by interpolation (ease in/out or linear) |
 | `delete` | `frames` | removes frames, keeps the frame rate |
 | `insert` | `after` (-1 = start), `frames`, `file` (default this animation) | inserts a copy of frames after a frame |
@@ -216,6 +217,24 @@ the idle. A contact (hand on a ledge) can slide a little when its arm was re-aim
 The editor has the same operation as Layer > Add Additive Layer (Ctrl+Shift+A): pick the idle,
 reference frame, weight and bone groups, watch the live preview, Apply (one undo step). Both call
 `AnimOps.Additive`, so the same settings give the same file.
+
+Making an edited idle loop: Skyrim plays the last frame at the end of the duration and continues
+from frame 0, so a looping animation needs last frame = first frame (vanilla idles are made that
+way). `info` shows the jump as `loop_gap` (`deg` = largest rotation difference, `move` = largest
+local translation difference, and the bones they are on). An edit that changes only the end (a
+`rotate` with `blend_in` running to the last frame, an `insert` at the end) opens the gap; `loop`
+closes it:
+
+```json
+{ "ops": [
+  { "op": "rotate", "bone": "Head", "deg": [0, 0, 25], "space": "world", "frames": "60-end", "blend_in": 20 },
+  { "op": "loop", "blend": 20 }
+] }
+```
+
+Here the head turns back over the last 20 frames. A bigger `blend` gives a slower, smoother
+return; `split` halves how far each end moves when the gap is large. `loop` matches poses, not
+speed: if the motion runs in a different direction at the two ends, it still turns at the seam.
 
 ## Workflow for an agent
 

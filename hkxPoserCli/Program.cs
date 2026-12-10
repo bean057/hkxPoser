@@ -14,7 +14,7 @@ usage: hkxposer-cli <command> <file> [options]
   <file> is an .hkx animation, or an hkdump .bin
 
 read
-  info   <file>                                frames, duration, fps, tracks, annotations
+  info   <file>                                frames, duration, fps, tracks, loop gap, annotations
   bones  [--set all|body|<names>]              skeleton bones (index, name, short name, parent)
   pose   <file> [--frame N] [--set body|all|<names>] [--quat]
                                                one frame: summary + per-bone values
