@@ -334,6 +334,23 @@ namespace hkxPoserCli
                                       { "duration_s", Json.N(anim.duration, 4) } };
                 }
 
+                case "mirror":
+                {
+                    op.Frames(anim, out from, out to);
+                    bool whole = from == 0 && to == anim.pose.Length - 1;
+                    bool events = op.Bool("annotations", whole);
+                    bool motion = op.Bool("root_motion", whole);
+                    List<int> kept = AnimOps.Mirror(anim, ctx.Skeleton, from, to);
+                    var o = new JObj { { "op", "mirror" }, { "frames", Range(from, to) } };
+                    if (kept.Count > 0) o["not_mirrored"] = kept.Select(i => (object)ctx.Bones.Name(i)).ToList();
+                    if (events) o["annotations_swapped"] = AnimOps.MirrorAnnotations(anim);
+                    if (anim.hasExtractedMotion)
+                        o["root_motion"] = !motion ? "kept" : AnimOps.MirrorMotion(anim) ? "mirrored" : "kept (up axis is not Z)";
+                    if (anim.numTransforms > ctx.Bones.Count)
+                        o["note"] = "tracks " + ctx.Bones.Count + ".." + (anim.numTransforms - 1) + " have no skeleton bone and were not mirrored";
+                    return o;
+                }
+
                 case "loop":
                 {
                     int last = anim.pose.Length - 1;
@@ -396,7 +413,7 @@ namespace hkxPoserCli
                 }
 
                 default:
-                    throw new CliError("unknown op (rotate, aim, move, set, copy_pose, additive, loop, tween, delete, insert, duration)");
+                    throw new CliError("unknown op (rotate, aim, move, set, copy_pose, additive, mirror, loop, tween, delete, insert, duration)");
             }
         }
 

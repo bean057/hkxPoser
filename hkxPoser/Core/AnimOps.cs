@@ -315,6 +315,138 @@ namespace hkxPoser
             }
         }
 
+        // ---------------- mirror ----------------
+
+        /// Name parts that mark a side; the mirror partner of a bone is the bone whose name has them swapped.
+        static readonly string[][] SidePairs =
+        {
+            new[] { " L ", " R " }, new[] { "[L", "[R" }, new[] { " LB ", " RB " }, new[] { " LT ", " RT " },
+            new[] { "SkirtL", "SkirtR" }, new[] { "ObjectL", "ObjectR" }, new[] { "Left", "Right" },
+        };
+
+        public static string SwapSides(string text)
+        {
+            foreach (string[] p in SidePairs)
+                text = text.Replace(p[0], "\u0001").Replace(p[1], p[0]).Replace("\u0001", p[1]);
+            return text;
+        }
+
+        /// Bones that are left/right partners without a side in their names (left hand / right hand nodes).
+        static readonly string[][] NamedPairs = { new[] { "Shield", "Weapon" } };
+
+        /// Left/right partner of every skeleton bone (itself for centre bones), or -1 for a bone that cannot
+        /// be mirrored because it and its partner do not hang from mirrored parents (Mirror leaves it as it is).
+        public static int[] MirrorPartners(hkaSkeleton skeleton)
+        {
+            int n = skeleton.bones.Length;
+            var byName = new Dictionary<string, int>();
+            for (int i = 0; i < n; i++)
+                byName[skeleton.bones[i].name] = i;
+            var partner = new int[n];
+            for (int i = 0; i < n; i++)
+            {
+                string name = skeleton.bones[i].name, other = SwapSides(name);
+                foreach (string[] p in NamedPairs)
+                    if (name == p[0]) other = p[1];
+                    else if (name == p[1]) other = p[0];
+                int j;
+                partner[i] = byName.TryGetValue(other, out j) ? j : i;
+            }
+            for (bool changed = true; changed; )
+            {
+                changed = false;
+                for (int i = 0; i < n; i++)
+                {
+                    if (partner[i] < 0) continue;
+                    int p = skeleton.parentIndices[i], pj = skeleton.parentIndices[partner[i]];
+                    if ((p < 0) != (pj < 0) || (p >= 0 && partner[p] != pj))
+                    {
+                        partner[i] = -1;
+                        changed = true;
+                    }
+                }
+            }
+            return partner;
+        }
+
+        /// Rotation seen in a mirror across the character's YZ plane (X -> -X).
+        static Quaternion MirrorRotation(Quaternion q)
+        {
+            return new Quaternion(q.X, -q.Y, -q.Z, q.W);
+        }
+
+        /// Mirrors frames from..to left <-> right across the character's YZ plane (X = the character's right):
+        /// each bone takes its partner's motion, reflected. The bind pose is used to line up the partners' own
+        /// axes, so the mirrored bind pose is the bind pose again. Tracks past the skeleton (e.g. XPMSE extras)
+        /// and bones MirrorPartners cannot pair are left as they are. Mirroring twice gives the original back.
+        /// Returns the tracks that were left as they are (skeleton bones only).
+        public static List<int> Mirror(hkaAnimation anim, hkaSkeleton skeleton, int from, int to)
+        {
+            CheckFrame(anim, from, "from");
+            CheckFrame(anim, to, "to");
+            int[] partner = MirrorPartners(skeleton);
+            int n = Math.Min(anim.numTransforms, skeleton.bones.Length);
+            var kept = new List<int>();
+            for (int i = 0; i < n; i++)
+                if (partner[i] < 0) kept.Add(i);
+
+            // K[i]: from bone i's bind axes to its partner's mirrored bind axes (identity on a symmetric rig).
+            Transform[] bind = WorldPose(skeleton, skeleton.referencePose);
+            var k = new Quaternion[skeleton.bones.Length];
+            for (int i = 0; i < k.Length; i++)
+                k[i] = partner[i] < 0 ? Quaternion.Identity
+                    : Quaternion.Normalize(Quaternion.Invert(bind[i].rotation) * MirrorRotation(bind[partner[i]].rotation));
+
+            for (int f = from; f <= to; f++)
+            {
+                Transform[] local = LocalPose(skeleton, anim.pose[f]);
+                Transform[] tr = anim.pose[f].transforms;
+                for (int i = 0; i < n; i++)
+                {
+                    if (partner[i] < 0) continue;
+                    Transform src = local[partner[i]];
+                    int p = skeleton.parentIndices[i];
+                    Quaternion kp = p < 0 ? Quaternion.Identity : k[p];
+                    Vector3 t = new Vector3(-src.translation.X, src.translation.Y, src.translation.Z);
+                    tr[i] = new Transform(Vector3.Transform(t, kp),
+                        Quaternion.Normalize(kp * MirrorRotation(src.rotation) * Quaternion.Invert(k[i])), src.scale);
+                }
+            }
+            return kept;
+        }
+
+        /// Mirrors the extracted root motion (x -> -x, turn angle -> -turn) when its up axis is Z.
+        /// Returns false if there is none or it uses another up axis. A new sample array is made.
+        public static bool MirrorMotion(hkaAnimation anim)
+        {
+            hkaDefaultMotion m = anim.defaultMotion;
+            if (m == null || m.referenceFrameSamples == null || Math.Abs(m.up.Z) < 0.99f)
+                return false;
+            var samples = new Vector4[m.referenceFrameSamples.Length];
+            for (int s = 0; s < samples.Length; s++)
+            {
+                Vector4 v = m.referenceFrameSamples[s];
+                samples[s] = new Vector4(-v.X, v.Y, v.Z, -v.W);
+            }
+            anim.defaultMotion = new hkaDefaultMotion { up = m.up, forward = m.forward, duration = m.duration, referenceFrameSamples = samples };
+            return true;
+        }
+
+        /// Annotation texts with Left/Right (and L/R bone names) swapped, e.g. FootLeft -> FootRight.
+        /// Returns how many changed. A new array is made, so a shared annotation list is not touched.
+        public static int MirrorAnnotations(hkaAnimation anim)
+        {
+            int changed = 0;
+            var list = new Annotation[anim.annotations.Length];
+            for (int a = 0; a < list.Length; a++)
+            {
+                list[a] = new Annotation { time = anim.annotations[a].time, text = SwapSides(anim.annotations[a].text) };
+                if (list[a].text != anim.annotations[a].text) changed++;
+            }
+            anim.annotations = list;
+            return changed;
+        }
+
         /// patch scaled by weight w (0 = nothing, 1 = full).
         public static Transform WeightedPatch(Transform patch, float w)
         {

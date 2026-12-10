@@ -155,6 +155,7 @@ the previous one. Unknown keys are errors (no silent typos). The input file is n
 | `set` | `frames`/`frame` (required), `bones`: { name: { `r` \| `r_ref` \| `q`, `t` } } | sets absolute local values (`r_ref` = relative to the bind pose, like `from_ref`) |
 | `copy_pose` | `from` (frame), `to` (frames), `bones` (default all), `file` (default this animation) | copies a pose onto frames |
 | `additive` | `file` (required), `ref` (frame of `file` taken as neutral, default 0), `weight` (default 1), `bones` (default all), `exclude`, `match_length` (default true) | adds the motion of another animation (relative to its `ref` frame, in each bone's own axes) on top of this one: a static pose gets the idle's breathing/sway. With `match_length` the animation first takes the other one's frame count and duration (holding its pose); the other animation loops if this one is longer |
+| `mirror` | `frames` (default all), `annotations` / `root_motion` (default true when all frames are mirrored) | swaps left and right (mirror across the character's YZ plane, X → -X): each bone takes its partner's motion, reflected. Partners are found by name (`L`/`R`, `[L`/`[R`, `SkirtL`/`SkirtR`, `LeftWing`/`RightWing`, `LB`/`RB`, `LT`/`RT`, `Shield`/`Weapon`). `annotations` swaps Left/Right in event texts (`FootLeft` → `FootRight`); `root_motion` mirrors extracted motion. Mirroring twice gives the original back |
 | `loop` | `blend` (frames, default a quarter of the animation), `split` (default false), `bones` (default all), `exclude` | makes the last frame equal the first so the animation loops without a jump. The gap is faded in as an offset over the last `blend` frames (the motion underneath is kept). With `split` the gap is shared: the end goes half way and frames `0..blend-1` the other half, so frame 0 changes too. The result shows `gap_before` / `gap_after` |
 | `tween` | `from`, `to`, `bones` (default all), `ease` (default true) | rebuilds the frames between from and to by interpolation (ease in/out or linear) |
 | `delete` | `frames` | removes frames, keeps the frame rate |
@@ -254,3 +255,6 @@ speed: if the motion runs in a different direction at the two ends, it still tur
   bones far down the list may be mismatched.
 - `delete` / `insert` do not move annotations (event times) or root motion yet (same as the editor).
 - Float tracks are kept as they are.
+- `mirror` uses the bundled skeleton's bind pose to line up left and right bone axes; tracks past the
+  skeleton (XPMSE extras: breasts, tail, weapons) are not mirrored. Root motion mirroring flips x and the
+  turn angle and has not been checked against a game animation yet.
