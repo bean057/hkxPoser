@@ -364,6 +364,31 @@ namespace hkxPoserCli
                                       { "duration_s", Json.N(anim.duration, 4) } };
                 }
 
+                case "crossfade":
+                {
+                    string src = Convert.ToString(op.Need("file"));
+                    hkaAnimation next = ctx.Load(Path.Combine(baseDir, src));
+                    if (next.pose.Length < 1) throw new CliError(src + " has no frames");
+                    int nFrom, nTo;
+                    object spec = op.Raw("frames");
+                    Args.ParseFrames(spec == null ? "all" : Convert.ToString(spec, System.Globalization.CultureInfo.InvariantCulture),
+                        next.pose.Length - 1, out nFrom, out nTo);
+                    int last = anim.pose.Length - 1;
+                    int blend = op.Int("blend", Math.Min(10, Math.Min(last, nTo - nFrom)));
+                    int at = op.Int("at", Math.Max(0, last - blend));
+                    bool ease = op.Bool("ease", true);
+                    int before = anim.pose.Length;
+                    AnimOps.CrossfadeResult r = AnimOps.Crossfade(anim, next, at, nFrom, nTo, blend, ease);
+                    var o = new JObj { { "op", "crossfade" }, { "file", src }, { "next_frames", Range(nFrom, nTo) }, { "at", at }, { "blend", blend },
+                                       { "blend_frames", Range(at, at + blend) }, { "now_frames", before + " -> " + r.Length },
+                                       { "duration_s", Json.N(anim.duration, 4) },
+                                       { "annotations", r.AnnotationsKept + " kept, " + r.AnnotationsAdded + " from " + src } };
+                    if (r.Resampled) o["resampled"] = "the next animation had another frame rate and was resampled to this one";
+                    if (r.HeldTracks > 0) o["held_tracks"] = r.HeldTracks + " tracks the next animation does not have keep this animation's pose";
+                    if (r.IgnoredTracks > 0) o["ignored_tracks"] = r.IgnoredTracks + " extra tracks of the next animation were ignored";
+                    return o;
+                }
+
                 case "mirror":
                 {
                     op.Frames(anim, out from, out to);
@@ -443,7 +468,7 @@ namespace hkxPoserCli
                 }
 
                 default:
-                    throw new CliError("unknown op (rotate, aim, move, set, copy_pose, additive, mirror, loop, speed, tween, delete, insert, duration)");
+                    throw new CliError("unknown op (rotate, aim, move, set, copy_pose, additive, crossfade, mirror, loop, speed, tween, delete, insert, duration)");
             }
         }
 

@@ -405,6 +405,124 @@ namespace hkxPoser
             anim.duration = dt * (newLength - 1);
         }
 
+        // ---------------- crossfade ----------------
+
+        public class CrossfadeResult
+        {
+            public int Length;              // frames in the result
+            public int HeldTracks;          // tracks `next` does not have (kept at this animation's pose)
+            public int IgnoredTracks;       // tracks only `next` has
+            public bool Resampled;          // `next` had another frame rate and was resampled
+            public int AnnotationsKept, AnnotationsAdded;
+        }
+
+        /// Joins `next` (its frames nextFrom..nextTo) after this animation with a crossfade: frames at..at+blend
+        /// of this animation are blended into frames nextFrom..nextFrom+blend of `next` (weight 0 -> 1, ease in/out
+        /// or linear), frames of this animation after the blend are dropped, and the rest of `next` follows.
+        /// Past this animation's last frame its last frame is held. blend = 0 is a hard cut at frame `at`.
+        /// Result: frames 0..at-1 of this, blend+1 blended frames, then next[nextFrom+blend+1..nextTo]; length
+        /// at + (nextTo - nextFrom) + 1, at this animation's frame rate (`next` is resampled if its rate differs).
+        /// Annotations: this animation's before the middle of the blend, next's from the middle on (moved).
+        /// Neither animation may have extracted root motion.
+        public static CrossfadeResult Crossfade(hkaAnimation anim, hkaAnimation next, int at, int nextFrom, int nextTo, int blend, bool ease)
+        {
+            if (anim.hasExtractedMotion || next.hasExtractedMotion)
+                throw new ArgumentException("animations with extracted root motion cannot be joined yet");
+            CheckFrame(anim, at, "at");
+            CheckFrame(next, nextFrom, "next from");
+            CheckFrame(next, nextTo, "next to");
+            if (nextFrom > nextTo)
+                throw new ArgumentException("next from must not be after next to");
+            if (blend < 0)
+                throw new ArgumentException("blend must not be negative");
+
+            var result = new CrossfadeResult();
+            int last = anim.pose.Length - 1;
+            float dt = anim.duration > 0 && last > 0 ? anim.duration / last : 1f / 30f;
+
+            // Bring `next` to this frame rate.
+            int nextLast = next.pose.Length - 1;
+            float nextDt = next.duration > 0 && nextLast > 0 ? next.duration / nextLast : dt;
+            if (nextLast > 0 && Math.Abs(nextDt - dt) > dt * 0.01f)
+            {
+                next = CloneAnimation(next);
+                int span = Math.Max(1, (int)Math.Round(nextLast * nextDt / dt));
+                Resample(next, 0, nextLast, span);
+                nextFrom = (int)Math.Round(nextFrom * (double)span / nextLast);
+                nextTo = (int)Math.Round(nextTo * (double)span / nextLast);
+                nextDt = dt;
+                result.Resampled = true;
+            }
+            if (nextFrom + blend > nextTo)
+                throw new ArgumentException(string.Format("blend = {0} is longer than the part of the next animation ({1} frame steps)",
+                    blend, nextTo - nextFrom));
+
+            int tracks = anim.numTransforms, shared = Math.Min(tracks, next.numTransforms);
+            int floats = anim.numFloats;
+            bool sameFloats = next.numFloats == floats;
+            result.HeldTracks = tracks - shared;
+            result.IgnoredTracks = Math.Max(0, next.numTransforms - tracks);
+            hkaPose hold = anim.pose[Math.Min(at + blend, last)];
+
+            int length = at + (nextTo - nextFrom) + 1;
+            var poses = new hkaPose[length];
+            for (int g = 0; g < length; g++)
+            {
+                hkaPose p;
+                if (g < at)
+                    p = ClonePose(anim.pose[g]);
+                else
+                {
+                    int k = g - at;
+                    hkaPose b = next.pose[nextFrom + k];
+                    hkaPose a = k <= blend ? anim.pose[Math.Min(at + k, last)] : hold;
+                    float w = k >= blend ? 1f : (float)k / blend;
+                    if (ease && w < 1f) w = Ease(w);
+                    p = new hkaPose { transforms = new Transform[tracks], floats = new float[floats] };
+                    for (int i = 0; i < tracks; i++)
+                    {
+                        Transform ta = a.transforms[i];
+                        if (i >= shared || w <= 0f) { p.transforms[i] = new Transform(ta); continue; }
+                        Transform tb = b.transforms[i];
+                        p.transforms[i] = w >= 1f ? new Transform(tb) : new Transform(
+                            Vector3.Lerp(ta.translation, tb.translation, w),
+                            Quaternion.Normalize(Quaternion.Slerp(ta.rotation, tb.rotation, w)), ta.scale + (tb.scale - ta.scale) * w);
+                    }
+                    for (int f = 0; f < floats; f++)
+                        p.floats[f] = sameFloats ? a.floats[f] + (b.floats[f] - a.floats[f]) * w : a.floats[f];
+                }
+                p.time = g * dt;
+                poses[g] = p;
+            }
+
+            // Annotations: whichever animation dominates at that point.
+            double middle = blend / 2.0;
+            var annotations = new List<Annotation>();
+            foreach (Annotation a in anim.annotations)
+                if (a.time / dt < at + middle - 1e-4)
+                {
+                    annotations.Add(new Annotation { time = a.time, text = a.text });
+                    result.AnnotationsKept++;
+                }
+            foreach (Annotation a in next.annotations)
+            {
+                double f = a.time / nextDt;
+                if (f >= nextFrom + middle - 1e-4 && f <= nextTo + 1e-4)
+                {
+                    annotations.Add(new Annotation { time = (float)((f - nextFrom + at) * dt), text = a.text });
+                    result.AnnotationsAdded++;
+                }
+            }
+            annotations.Sort((x, y) => x.time.CompareTo(y.time));
+
+            anim.pose = poses;
+            anim.annotations = annotations.ToArray();
+            anim.numOriginalFrames = length;
+            anim.duration = dt * (length - 1);
+            result.Length = length;
+            return result;
+        }
+
         // ---------------- mirror ----------------
 
         /// Name parts that mark a side; the mirror partner of a bone is the bone whose name has them swapped.
