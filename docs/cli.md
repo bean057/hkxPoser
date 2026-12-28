@@ -275,7 +275,8 @@ image on the window. About 20 s per photo on an RTX 4070 Ti SUPER; an NVIDIA GPU
 | `--env` | SAM 3D Body folder |
 
 Steps (`photo\*.py` next to the exe): SAM 3D Body gives 3D joints; they become `aim` edits on the base;
-seat height, feet and hands on the floor and hands near the head are corrected; palms and fingers follow.
+the neck and head take the head's rotation from the chest (half each, from the reference pose, limited to
+what a neck can do); seat height, feet and hands on the floor and hands near the head are corrected; palms and fingers follow.
 Only the skeleton is reproduced. Limbs hidden or outside the picture are guesses, and fingers of a hand
 propped on the floor can go through it.
 

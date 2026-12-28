@@ -63,6 +63,48 @@ def euler_xyz(M):
     return [round(math.degrees(v), 2) for v in (math.atan2(M[2, 1], M[2, 2]), b, math.atan2(M[1, 0], M[0, 0]))]
 
 
+# Neck and head. Aiming them (neck -> ears, face direction) does not work: the joints of the photo's
+# body model and of Skyrim lie differently at rest (that alone tips the head ~20 deg), and an aim
+# keeps whatever twist the base pose has. So the head's rotation from the chest is measured against
+# the body model's own rest pose and laid on Skyrim's reference pose, half on each joint.
+FACE_REST_PITCH = -3.3   # ears -> nose at rest in the photo's body model (deg above horizontal)
+CHEST_REST_PITCH = -7.6  # Spine2 -> Neck leans forward this much in Skyrim's reference pose, and the
+                         # spine aims take that lean out: the neck puts it back, or the face looks up
+NECK_REST_PITCH = -10.9  # tilt of the Neck bone's axes in the reference pose (the Head bone has none)
+HEAD_LIMITS = (55.0, 40.0, 70.0)  # nod, tilt to the side, turn: chest -> head, both joints together
+
+
+def rot_vec(M):
+    """rotation vector (degrees) of a rotation matrix"""
+    c = max(-1.0, min(1.0, (np.trace(M) - 1) / 2))
+    v = np.array([M[2, 1] - M[1, 2], M[0, 2] - M[2, 0], M[1, 0] - M[0, 1]])
+    n = np.linalg.norm(v)
+    return v / n * math.degrees(math.acos(c)) if n > 1e-9 else np.zeros(3)
+
+
+def frame(right, up):
+    """columns right, forward, up (up exact, right made perpendicular to it)"""
+    z = unit(up)
+    x = unit(right - z * (right @ z))
+    return np.stack([x, np.cross(z, x), z], axis=1)
+
+
+def neck_head(K, roll=True):
+    """(rotation vector chest -> head on the Skyrim body, limited; the same in the photo, unlimited).
+    x = nod (+ back), y = tilt (+ top of the head toward the R shoulder), z = turn (+ to the left)"""
+    hip = (K["left-hip"] + K["right-hip"]) / 2
+    ear = (K["left-ear"] + K["right-ear"]) / 2
+    chest = frame(K["right-shoulder"] - K["left-shoulder"], K["neck"] - hip)
+    ears = K["right-ear"] - K["left-ear"]
+    head = frame(ears, np.cross(ears, K["nose"] - ear)) @ rot_x(-FACE_REST_PITCH)
+    D = chest.T @ head
+    v = rot_vec(rot_x(CHEST_REST_PITCH) @ D)
+    if not roll:
+        v[1] = 0.0
+    lim = np.array(HEAD_LIMITS)
+    return np.clip(v, -lim, lim), rot_vec(D)
+
+
 FINGERS = {"thumb": 0, "index": 1, "middle": 2, "ring": 3, "pinky": 4}
 
 def palm_frame(axis, across):
@@ -292,31 +334,20 @@ def main():
     hip_c = mid("left-hip", "right-hip")
     sh_c = mid("left-shoulder", "right-shoulder")
     neck = K["neck"]
-    ear_c = mid("left-ear", "right-ear")
 
     # torso: hips -> neck for the lower spine, mid-chest -> neck for the upper part
     chest = hip_c + (neck - hip_c) * 0.55
     ops.append({"op": "aim", "bone": "Spine", "dir": d(hip_c, chest)})
     ops.append({"op": "aim", "bone": "Spine1", "dir": d(hip_c, neck)})
     ops.append({"op": "aim", "bone": "Spine2", "child": "Neck", "dir": d(chest, neck)})
-    ops.append({"op": "aim", "bone": "Neck", "dir": d(neck, ear_c)})
 
-    # head: gaze from the face (nose ahead of the ears), as the head-joint -> eye-bone line
-    f = M @ unit(K["nose"] - ear_c)
-    e = M @ unit(K["right-ear"] - K["left-ear"])
-    u = unit(np.cross(e, f))
-    f = unit(np.cross(u, e))
-    gaze = unit(0.93 * f + 0.3 * u)
-    ops.append({"op": "aim", "bone": "Head", "child": "NPCEyeBone",
-                "dir": [round(float(x), 3) for x in gaze]})
-    # head roll: turn about the face's forward axis f so the ear line matches the photo, measured
-    # from the body's left->right axis (X) seen along f (+ = top of the head toward the R shoulder).
-    # Works for lying poses too, where a world-Y turn would swing the gaze sideways.
-    xp = np.array([1.0, 0.0, 0.0]) - f * f[0]
-    ep = e - f * (e @ f)
-    head_roll = math.degrees(math.atan2(f @ np.cross(xp, ep), xp @ ep))
-    if not a.no_head_roll and abs(head_roll) > 3:
-        ops.append({"op": "rotate", "bone": "Head", "deg": euler_xyz(axis_angle(f, head_roll)), "space": "world"})
+    # neck and head: rotation from the chest, half on each joint, from the reference pose
+    turn, photo_turn = neck_head(K, not a.no_head_roll)
+    ang = float(np.linalg.norm(turn))
+    half = axis_angle(turn, ang / 2) if ang > 1e-6 else np.eye(3)
+    tilt = rot_x(NECK_REST_PITCH)
+    ops.append({"op": "set", "frames": "all", "bones": {"Neck": {"r_ref": euler_xyz(tilt.T @ half @ tilt)},
+                                       "Head": {"r_ref": euler_xyz(half)}}})
 
     for S, s in (("L", "left"), ("R", "right")):
         ops.append({"op": "aim", "bone": f"{S} Thigh", "dir": d(K[f"{s}-hip"], K[f"{s}-knee"])})
@@ -390,7 +421,8 @@ def main():
         "camera_elevation_deg": round(view_elev, 1),
         "torso_lean_deg": {"back(-)/fwd(+)": round(math.degrees(math.atan2(torso[1], torso[2])), 1),
                            "side(+right)": round(math.degrees(math.atan2(torso[0], torso[2])), 1)},
-        "head_roll_deg(+toward R shoulder)": round(head_roll, 1),
+        "head_from_chest_deg": {"nod(+back),tilt(+R),turn(+L)": [round(float(x)) for x in photo_turn],
+                                "on_skyrim": [round(float(x)) for x in turn]},
         "knees_vs_hips_m": round(knee_z, 3),
         "hint": "seated if knees_vs_hips is near 0; standing if about -0.4",
     }
