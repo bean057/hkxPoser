@@ -5,8 +5,8 @@
 .DESCRIPTION
   1. Builds hkxPoser.sln in Release with Visual Studio's MSBuild.
   2. Backs up the installed hkxPoser.exe as hkxPoser.exe.bak-yyyyMMdd-HHmmss.
-  3. Copies only hkxPoser.exe / hkxPoser.exe.config and hkxposer-cli.exe;
-     data, resources and bin stay untouched.
+  3. Copies only hkxPoser.exe / hkxPoser.exe.config and hkxposer-cli.exe, props.fx
+     and photo\*.py; data, resources and bin stay untouched.
 
 .EXAMPLE
   .\scripts\build-release.ps1
@@ -54,5 +54,8 @@ foreach ($name in 'hkxposer-cli.exe', 'hkxposer-cli.exe.config') {
 foreach ($name in 'props.fx') {
     Copy-Item (Join-Path $root "Release\$name") $Target -Force
 }
+# photo -> pose scripts (Pose > Pose from Image, hkxposer-cli image-pose)
+New-Item -ItemType Directory -Force (Join-Path $Target 'photo') | Out-Null
+Copy-Item (Join-Path $root 'Release\photo\*.py') (Join-Path $Target 'photo') -Force
 New-Item -ItemType Directory -Force (Join-Path $Target 'data\props') | Out-Null
 Write-Host "Deployed to $Target"

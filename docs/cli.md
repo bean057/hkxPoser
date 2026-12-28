@@ -252,6 +252,39 @@ The animations are not moved: each one plays where its own root and COM are, so 
 start position (vanilla clips of one furniture set do). Check the joins with `render --frames` around
 `blend_frames`.
 
+## Pose from a photo: image-pose
+
+```powershell
+hkxposer-cli image-pose photo.jpg -o pose.hkx
+hkxposer-cli image-pose photo.jpg -o pose.hkx --bbox 190,270,1820,1334 --pose floor --work work\
+```
+
+Reads the body pose of one person from a photo, drawing or screenshot and writes a static animation
+(30 frames, 1 s; `--length` to change). In the editor: **Pose > Pose from Image** (Ctrl+I), or drop an
+image on the window. About 20 s per photo on an RTX 4070 Ti SUPER; an NVIDIA GPU is required.
+
+| Option | Meaning |
+|---|---|
+| `--bbox x0,y0,x1,y1` | box around the person in photo pixels. Default: found from a first pass over the whole photo; give it when there are several people |
+| `--pose` | `auto` (default), `standing`, `kneeling`, `chair`, `ledge` (legs hanging), `floor`, `lying`, `prone`. Picks the base animation, what counts as "up" and the contact rules. `auto` is a guess from how the body is bent (`pose_guess`, `decided_on` in the output); a photo does not show gravity, so check it. `ledge` and `prone` on a bent body are only used when asked for |
+| `--base`, `--base-frame` | another base animation instead of the sample in `win32\` |
+| `--roll`, `--pitch` | camera tilt in degrees (roll + = vertical lines lean right at the top). Default: estimated |
+| `--no-fingers` | leave the fingers as in the base |
+| `--work` | keep the working files: `pose.json` (edit list for `apply` on `base.bin`), `est.json`, `est_kp2d.png` (joints drawn on the photo: look at it first when a limb is wrong) |
+| `--keypoints est.json` | use the joints of an earlier run (3 s instead of 20), e.g. to try another `--pose` |
+| `--env` | SAM 3D Body folder |
+
+Steps (`photo\*.py` next to the exe): SAM 3D Body gives 3D joints; they become `aim` edits on the base;
+seat height, feet and hands on the floor and hands near the head are corrected; palms and fingers follow.
+Only the skeleton is reproduced. Limbs hidden or outside the picture are guesses, and fingers of a hand
+propped on the floor can go through it.
+
+Setup (not included): a folder with `.venv\` (Python 3.12, torch with CUDA, the packages SAM 3D Body needs),
+`repo\` (github.com/facebookresearch/sam-3d-body) and `checkpoints\sam-3d-body-dinov3\` (gated on Hugging Face).
+Searched in `HKX_SAM3D_DIR`, `data\sam3d_dir.txt` (written by the editor when you choose the folder), then
+`%USERPROFILE%\work\ai_study\sam3d_body`. The base samples are vanilla animations in `win32\`: `mt_idle`,
+`animobjectchairdrinkingidlebase`, `idlesitledge`, `idlesit_crosslegged`, `idlelaydown`, `bedroll_frontsleep`.
+
 ## Workflow for an agent
 
 1. `info` → frame count and length. `diff --frame 0 --frame2 <last>` / `track` → what moves.

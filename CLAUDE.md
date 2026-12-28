@@ -7,6 +7,8 @@ opparco/hkxPoser. Work branch: `refactor`.
 - `hkxPoser/` editor (GUI). `Core/` = no-UI code shared with the CLI (`AnimOps`, `HavokTools`);
   `hka.cs` = animation/skeleton data (hkdump .bin format) and `Transform.Compose/SolvePatch`.
 - `hkxPoserCli/` = `hkxposer-cli.exe`, JSON read/edit tool. Reference: `docs/cli.md`.
+- `hkxPoser/photo/*.py` + `Core/ImagePose.cs` = photo -> pose (`image-pose`, Pose > Pose from Image); the
+  SAM 3D Body model is installed separately (docs/cli.md "Pose from a photo").
 - `tests/` round-trip test (`run-roundtrip.ps1`), manual GUI checklist.
 - `scripts/build-release.ps1` builds Release and deploys exe + cli to `D:\util\hkxPoser-sse-002`
   (refuses while the editor runs there).
@@ -20,6 +22,7 @@ opparco/hkxPoser. Work branch: `refactor`.
 ## Editing animations with the CLI
 Use `hkxposer-cli` (installed: `D:\util\hkxPoser-sse-002\hkxposer-cli.exe`, dev: `Debug\hkxposer-cli.exe`)
 instead of the GUI when asked to inspect or change an animation:
+- `image-pose photo.jpg -o out.hkx` makes a pose from a photo; refine it with `--work` (`pose.json` on `base.bin`).
 - `info`, `pose --frame N`, `track --bone X`, `diff --frame A --frame2 B` to understand it;
   `apply in.hkx edits.json -o out.hkx` to change it.
 - `render in.hkx -o x.png --frames ...` draws the skeleton (front/side/top); `--ghost original.hkx`

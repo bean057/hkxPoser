@@ -60,6 +60,9 @@
     <Compile Include="..\hkxPoser\Core\HavokTools.cs">
       <Link>Shared\HavokTools.cs</Link>
     </Compile>
+    <Compile Include="..\hkxPoser\Core\ImagePose.cs">
+      <Link>Shared\ImagePose.cs</Link>
+    </Compile>
     <Compile Include="..\hkxPoser\Core\BsaArchive.cs">
       <Link>Shared\BsaArchive.cs</Link>
     </Compile>
@@ -73,6 +76,7 @@
     <Compile Include="Bones.cs" />
     <Compile Include="Commands.cs" />
     <Compile Include="EditOps.cs" />
+    <Compile Include="ImagePoseCommand.cs" />
     <Compile Include="Json.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Props.cs" />

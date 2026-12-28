@@ -27,6 +27,11 @@ read
 edit
   apply  <file> <edits.json> -o <out.hkx|out.bin> [--force]
                                                run edit operations, save the result
+photo
+  image-pose <photo> -o <out.hkx|out.bin> [--bbox x0,y0,x1,y1] [--pose auto|standing|kneeling|chair|ledge|floor|lying|prone]
+         [--base <anim> [--base-frame N]] [--length 30] [--roll DEG] [--pitch DEG] [--no-fingers]
+         [--work <folder>] [--keypoints <est.json>] [--env <sam3d folder>] [--force]
+                                               static pose from a photo of a person (needs SAM 3D Body)
 picture
   render <file> -o <out.png> [--frames 0,30,60 | A-B --step K] [--views front,side,top,back]
          [--ghost <file2> [--ghost-frame N]] [--labels] [--yaw DEG] [--cell PX] [--set ...]
@@ -67,7 +72,7 @@ exit code: 0 ok, 1 error (message on stderr), 2 usage";
             try
             {
                 var ctx = new Context(args);
-                bool isApply = args.Command == "apply" || args.Command == "render"; // their -o is the output file itself
+                bool isApply = args.Command == "apply" || args.Command == "render" || args.Command == "image-pose"; // their -o is the output file itself
                 string outFile = isApply ? null : args.Get("out");
                 object result;
                 switch (args.Command)
@@ -79,6 +84,7 @@ exit code: 0 ok, 1 error (message on stderr), 2 usage";
                     case "export": result = Commands.Export(ctx, args); break;
                     case "diff": result = Commands.Diff(ctx, args); break;
                     case "apply": result = EditOps.Apply(ctx, args); break;
+                    case "image-pose": result = ImagePoseCommand.Run(ctx, args); break;
                     case "render": result = Render.Run(ctx, args); break;
                     case "props": result = Props.Run(ctx, args); break;
                     default:

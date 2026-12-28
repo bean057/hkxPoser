@@ -49,5 +49,11 @@ Menu names below are the stage-1 layout (File/Edit/Pose/Clip/Layer/Bone/View/Hel
 | 35 | In the dialog: weight 0 / 0.5 / 2, Torso & Head, untick L Arm, change Reference frame | Preview follows each change at once; the bone count in the status line changes |
 | 36 | Apply, then Ctrl+Z, Ctrl+Y | Undo brings back the static pose and its frame count, Redo the layered one |
 | 37 | Open the dialog again, Cancel | Animation unchanged; idle, weight and bone choice remembered from last time |
+| 38 | Pose > Pose from Image (Ctrl+I), open a photo, Make Pose | After ~20 s joints are drawn on the photo and the editor shows the pose behind the dialog |
+| 39 | Choose another Body position, Make Pose | ~3 s, the pose changes |
+| 40 | Only frame N, Apply, then Ctrl+Z, Ctrl+Y | Only that frame changes; undo restores animation and bone offsets, redo brings the pose back |
+| 41 | Drag a box around one of several people; click the photo | That person is used; the click removes the box |
+| 42 | Stop, or close the dialog while it runs | Ends within a second or two, animation unchanged, no python.exe left |
+| 43 | Drop a .jpg / .png on the main window | The dialog opens with it |
 
 Clipboard files: `<exe folder>\tmp\pose_temp.dat`, `<exe folder>\tmp\anime_temp.dat`. Keymap: `<exe folder>\keymap.xml`.

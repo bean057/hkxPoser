@@ -109,6 +109,7 @@ namespace hkxPoser
                 Info("Pasted pose as offset (not baked yet)");
             });
             Add("Pose.PasteInbetween", "Pose", "&Paste Pose to Frame && Inbetween", K("Ctrl+V"), _ => PasteToFrameAndInbetween());
+            Add("Pose.FromImage", "Pose", "Pose from I&mage...", K("Ctrl+I"), _ => PoseFromImage(null), separator: true);
 
             // Clip (range = Mark In .. current frame)
             Add("Clip.MarkIn", "Clip", "Mark &In", K("Ctrl+F"), _ => SetMarkIn(CurrentFrame));
@@ -485,6 +486,20 @@ namespace hkxPoser
             }
         }
 
+        /// Pose > Pose from Image (or an image dropped on the window): one undo step on Apply.
+        void PoseFromImage(string path)
+        {
+            StopPlay();
+            int frame = CurrentFrame;
+            using (var f = new ImagePoseForm(viewer, frame, path))
+            {
+                PlaceBeside(f);
+                bool ok = f.ShowDialog(this) == DialogResult.OK;
+                viewer.SetCurrentPose(CurrentFrame);
+                Info(ok ? "Pose from image added. Ctrl+Z removes it" : "Pose from image cancelled");
+            }
+        }
+
         /// Puts a tool window to the right of the main window (or over its right edge if the screen is full).
         void PlaceBeside(Form f)
         {
@@ -582,7 +597,15 @@ namespace hkxPoser
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 foreach (string source_file in (string[])e.Data.GetData(DataFormats.FileDrop))
+                {
+                    if (ImagePoseForm.IsImage(source_file))
+                    {
+                        // after the drop has ended: a dialog here would block the program it came from
+                        BeginInvoke((Action)(() => PoseFromImage(source_file)));
+                        return;
+                    }
                     OpenPath(source_file);
+                }
             }
         }
 
