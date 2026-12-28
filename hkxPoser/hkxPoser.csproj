@@ -106,6 +106,7 @@
     <Compile Include="Viewer.cs" />
     <Compile Include="Core\AnimOps.cs" />
     <Compile Include="Core\HavokTools.cs" />
+    <Compile Include="Core\HandOps.cs" />
     <Compile Include="Core\ImagePose.cs" />
     <Compile Include="Core\BsaArchive.cs" />
     <Compile Include="Core\StaticNif.cs" />
@@ -115,6 +116,9 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="AdditiveLayerForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="FixFingersForm.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="ImagePoseForm.cs">

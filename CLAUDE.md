@@ -9,6 +9,7 @@ opparco/hkxPoser. Work branch: `refactor`.
 - `hkxPoserCli/` = `hkxposer-cli.exe`, JSON read/edit tool. Reference: `docs/cli.md`.
 - `hkxPoser/photo/*.py` + `Core/ImagePose.cs` = photo -> pose (`image-pose`, Pose > Pose from Image); the
   SAM 3D Body model is installed separately (docs/cli.md "Pose from a photo").
+- `Core/HandOps.cs` = finger bend limits and hands on the floor (Pose > Fix Fingers, cli `finger_limit` / `finger_floor`).
 - `tests/` round-trip test (`run-roundtrip.ps1`), manual GUI checklist.
 - `scripts/build-release.ps1` builds Release and deploys exe + cli to `D:\util\hkxPoser-sse-002`
   (refuses while the editor runs there).

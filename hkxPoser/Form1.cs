@@ -110,6 +110,7 @@ namespace hkxPoser
             });
             Add("Pose.PasteInbetween", "Pose", "&Paste Pose to Frame && Inbetween", K("Ctrl+V"), _ => PasteToFrameAndInbetween());
             Add("Pose.FromImage", "Pose", "Pose from I&mage...", K("Ctrl+I"), _ => PoseFromImage(null), separator: true);
+            Add("Pose.FixFingers", "Pose", "&Fix Fingers...", Keys.None, _ => FixFingers());
 
             // Clip (range = Mark In .. current frame)
             Add("Clip.MarkIn", "Clip", "Mark &In", K("Ctrl+F"), _ => SetMarkIn(CurrentFrame));
@@ -497,6 +498,19 @@ namespace hkxPoser
                 bool ok = f.ShowDialog(this) == DialogResult.OK;
                 viewer.SetCurrentPose(CurrentFrame);
                 Info(ok ? "Pose from image added. Ctrl+Z removes it" : "Pose from image cancelled");
+            }
+        }
+
+        /// Pose > Fix Fingers: bend limits and hands on the floor, one undo step on Apply.
+        void FixFingers()
+        {
+            StopPlay();
+            using (var f = new FixFingersForm(viewer, CurrentFrame))
+            {
+                PlaceBeside(f);
+                bool ok = f.ShowDialog(this) == DialogResult.OK;
+                viewer.SetCurrentPose(CurrentFrame);
+                Info(ok ? "Fingers fixed. Ctrl+Z puts them back" : "Fix fingers cancelled");
             }
         }
 

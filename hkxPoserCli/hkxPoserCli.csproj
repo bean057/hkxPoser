@@ -60,6 +60,9 @@
     <Compile Include="..\hkxPoser\Core\HavokTools.cs">
       <Link>Shared\HavokTools.cs</Link>
     </Compile>
+    <Compile Include="..\hkxPoser\Core\HandOps.cs">
+      <Link>Shared\HandOps.cs</Link>
+    </Compile>
     <Compile Include="..\hkxPoser\Core\ImagePose.cs">
       <Link>Shared\ImagePose.cs</Link>
     </Compile>

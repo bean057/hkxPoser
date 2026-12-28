@@ -140,6 +140,16 @@ def make_base(cli, source, frame, length, out):
     return json.loads(run([cli, "pose", out, "--frame", "0"], "reading the base pose"))["summary"]["facing_yaw_deg"]
 
 
+def hands_on_floor(cli, base, edits, work):
+    """last edit: hands whose fingers go through the floor are laid flat on it (finger_floor)"""
+    text = open(edits, encoding="utf-8").read()
+    ops = json.loads(text)["ops"] + [{"op": "finger_floor"}]
+    with open(edits, "w", encoding="utf-8") as fo:
+        fo.write('{"ops":[\n ' + ",\n ".join(json.dumps(o) for o in ops) + "\n]}\n")
+    done = json.loads(run([cli, "apply", base, edits, "-o", work, "--force"], "hkxposer-cli apply"))["done"][-1]
+    return {s: {k: v for k, v in done[s].items() if k != "frames_changed"} for s in "LR" if done[s]["frames_changed"]}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("image")
@@ -203,12 +213,15 @@ def main():
     contacts = last_json(script("contacts.py", *common, "--contacts", w("est_contacts.json"), *extra))
     step(5, "Palms and fingers")
     script("hand_twist.py", *common, "--hands", w("est_hands.json"), *(["--no-fingers"] if a.no_fingers else []))
+    hands = {}
+    if pose != "ledge":  # there the root is on the seat and hands may hang lower
+        hands = hands_on_floor(a.cli, w("base.bin"), w("pose.json"), w("pose.bin"))
 
     print("RESULT " + json.dumps({
         "pose": pose, "pose_guess": guess, "decided_on": why, "base": os.path.basename(source),
         "bbox": [round(v) for v in est["bbox"]] if len(np.shape(est["bbox"])) == 1 else est["bbox"],
         "view_deg": summary["render_view_deg"], "camera_elevation_deg": summary["camera_elevation_deg"],
-        "floor": contacts.get("floor"), "warnings": contacts.get("warnings", []),
+        "floor": contacts.get("floor"), "fingers_raised": hands, "warnings": contacts.get("warnings", []),
     }), flush=True)
 
 

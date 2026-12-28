@@ -55,5 +55,8 @@ Menu names below are the stage-1 layout (File/Edit/Pose/Clip/Layer/Bone/View/Hel
 | 41 | Drag a box around one of several people; click the photo | That person is used; the click removes the box |
 | 42 | Stop, or close the dialog while it runs | Ends within a second or two, animation unchanged, no python.exe left |
 | 43 | Drop a .jpg / .png on the main window | The dialog opens with it |
+| 44 | Pose > Fix Fingers on an animation with a hand through the floor | The hand lies on the floor in the preview; the status names what was changed per hand |
+| 45 | Change bend, floor height, hands, Only frame N; Apply, Ctrl+Z, Ctrl+Y | Preview follows; one undo step, bone offsets come back with undo |
+| 46 | Cancel | Animation and offsets as before |
 
 Clipboard files: `<exe folder>\tmp\pose_temp.dat`, `<exe folder>\tmp\anime_temp.dat`. Keymap: `<exe folder>\keymap.xml`.

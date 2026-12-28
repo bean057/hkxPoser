@@ -150,7 +150,7 @@ the previous one. Unknown keys are errors (no silent typos). The input file is n
 | op | keys | does |
 |---|---|---|
 | `rotate` | `bone`, `deg` [x,y,z], `space` local\|parent\|world (default local), `frames` (default all), `blend_in`, `blend_out` | adds a rotation on top of the existing motion |
-| `aim` | `bone`, `dir` [x,y,z] (character space), `child` (default: the bone's limb child), `frames`, `blend_in`, `blend_out` | turns the bone so the line joint → child points along `dir` (shortest turn, in world space). Use `child` for bones without one limb child, e.g. `"child": "R Finger20"` for a hand, `"child": "NPCEyeBone"` for the head (gaze) |
+| `aim` | `bone`, `dir` [x,y,z] (character space), `space` (`palm`: `dir` of a finger bone in palm coordinates of its hand as it is now: x = across the knuckles from index to little finger, y = hand axis, z = x × y), `child` (default: the bone's limb child), `frames`, `blend_in`, `blend_out` | turns the bone so the line joint → child points along `dir` (shortest turn, in world space). Use `child` for bones without one limb child, e.g. `"child": "R Finger20"` for a hand, `"child": "NPCEyeBone"` for the head (gaze) |
 | `move` | `bone`, `by` [x,y,z], `space` parent\|world\|local (default parent), `frames`, `blend_in`, `blend_out` | adds a translation |
 | `set` | `frames`/`frame` (required), `bones`: { name: { `r` \| `r_ref` \| `q`, `t` } } | sets absolute local values (`r_ref` = relative to the bind pose, like `from_ref`) |
 | `copy_pose` | `from` (frame), `to` (frames), `bones` (default all), `file` (default this animation) | copies a pose onto frames |
@@ -158,6 +158,8 @@ the previous one. Unknown keys are errors (no silent typos). The input file is n
 | `crossfade` | `file` (required), `frames` (part of `file`, default all), `blend` (frames, default 10), `at` (frame of this animation where the blend starts, default last − blend), `ease` (default true) | joins another animation after this one: frames `at..at+blend` blend into the first `blend+1` frames of `file` (weight 0 → 1), this animation's frames after that are dropped and the rest of `file` follows. `blend: 0` is a hard cut at `at`. Events before the middle of the blend come from this animation, later ones from `file`. A different frame rate is resampled; tracks `file` lacks keep this animation's pose. Animations with root motion are refused |
 | `mirror` | `frames` (default all), `annotations` / `root_motion` (default true when all frames are mirrored) | swaps left and right (mirror across the character's YZ plane, X → -X): each bone takes its partner's motion, reflected. Partners are found by name (`L`/`R`, `[L`/`[R`, `SkirtL`/`SkirtR`, `LeftWing`/`RightWing`, `LB`/`RB`, `LT`/`RT`, `Shield`/`Weapon`). `annotations` swaps Left/Right in event texts (`FootLeft` → `FootRight`); `root_motion` mirrors extracted motion. Mirroring twice gives the original back |
 | `loop` | `blend` (frames, default a quarter of the animation), `split` (default false), `bones` (default all), `exclude` | makes the last frame equal the first so the animation loops without a jump. The gap is faded in as an offset over the last `blend` frames (the motion underneath is kept). With `split` the gap is shared: the end goes half way and frames `0..blend-1` the other half, so frame 0 changes too. The result shows `gap_before` / `gap_after` |
+| `finger_limit` | `max_bend` (default 110), `max_off` (default 90, 180 = off), `reset` (`bind`, or an animation file) + `reset_frame`, `hands` (`L`, `R`, `both`), `frames` | a finger joint bent more than `max_bend` degrees from the segment before it is turned back to that. A finger whose first bone points more than `max_off` degrees off the hand axis counts as broken and gets the reset rotation in all of `frames`. Result per hand: `limited_from_deg` (largest bend found), `reset`. Use `max_off: 180` for tight fists |
+| `finger_floor` | `z` (floor, default 0), `clearance` (finger thickness, default 0.8), `hands`, `frames` | hands going through the floor are laid flat on it: the hand turns at the wrist until its knuckles are above the floor, then the fingers are raised. The wrist does not move; frames where it is under the floor are left alone (`note`) |
 | `tween` | `from`, `to`, `bones` (default all), `ease` (default true) | rebuilds the frames between from and to by interpolation (ease in/out or linear) |
 | `delete` | `frames` | removes frames, keeps the frame rate |
 | `insert` | `after` (-1 = start), `frames`, `file` (default this animation) | inserts a copy of frames after a frame |
@@ -276,9 +278,9 @@ image on the window. About 20 s per photo on an RTX 4070 Ti SUPER; an NVIDIA GPU
 
 Steps (`photo\*.py` next to the exe): SAM 3D Body gives 3D joints; they become `aim` edits on the base;
 the neck and head take the head's rotation from the chest (half each, from the reference pose, limited to
-what a neck can do); seat height, feet and hands on the floor and hands near the head are corrected; palms and fingers follow.
-Only the skeleton is reproduced. Limbs hidden or outside the picture are guesses, and fingers of a hand
-propped on the floor can go through it.
+what a neck can do); seat height, feet and hands on the floor and hands near the head are corrected; palms and fingers follow, and a hand going
+through the floor is laid flat on it (`finger_floor`, not for `ledge`).
+Only the skeleton is reproduced. Limbs hidden or outside the picture are guesses.
 
 Setup (not included): a folder with `.venv\` (Python 3.12, torch with CUDA, the packages SAM 3D Body needs),
 `repo\` (github.com/facebookresearch/sam-3d-body) and `checkpoints\sam-3d-body-dinov3\` (gated on Hugging Face).

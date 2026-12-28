@@ -146,6 +146,23 @@ namespace hkxPoserCli
             return world[parent].rotation;
         }
 
+        /// "hands": "L", "R" or "both" (default).
+        static List<HandOps.Hand> Hands(Context ctx, hkaAnimation anim, Op op)
+        {
+            string which = op.Str("hands", "both").ToUpperInvariant();
+            if (which != "L" && which != "R" && which != "BOTH")
+                throw new CliError("\"hands\" must be L, R or both");
+            var hands = new List<HandOps.Hand>();
+            foreach (string side in which == "BOTH" ? new[] { "L", "R" } : new[] { which })
+            {
+                HandOps.Hand hand = HandOps.Find(ctx.Skeleton, anim, side);
+                if (hand == null)
+                    throw new CliError("the animation has no tracks for the " + side + " hand and all its fingers");
+                hands.Add(hand);
+            }
+            return hands;
+        }
+
         static string Range(int from, int to)
         {
             return from == to ? from.ToString() : from + "-" + to;
@@ -192,6 +209,13 @@ namespace hkxPoserCli
                     Vector3 target = Json.AsVector3(op.Need("dir"), "dir");
                     if (target.LengthSquared() < 1e-8f) throw new CliError("\"dir\" must not be zero");
                     target.Normalize();
+                    string space = op.Str("space", "character").ToLowerInvariant();
+                    if (space != "character" && space != "palm")
+                        throw new CliError("\"space\" must be character or palm");
+                    HandOps.Hand palm = space == "palm" ? HandOps.HandOf(ctx.Skeleton, anim, bone) : null;
+                    if (space == "palm" && (palm == null || palm.Bone == bone))
+                        throw new CliError("\"space\": \"palm\" is for finger bones, not " + ctx.Bones.Name(bone));
+                    Vector3 palmTarget = target;
                     int child;
                     if (op.Has("child")) child = ctx.Bones.Find(Convert.ToString(op.Need("child")));
                     else
@@ -212,6 +236,7 @@ namespace hkxPoserCli
                         float w = AnimOps.BlendWeight(f, from, to, blendIn, blendOut);
                         if (w <= 0f) continue;
                         Transform[] world = AnimOps.WorldPose(ctx.Skeleton, AnimOps.LocalPose(ctx.Skeleton, anim.pose[f]));
+                        if (palm != null) target = HandOps.FromPalm(palm, world, palmTarget);
                         Vector3 cur = world[child].translation - world[bone].translation;
                         if (cur.LengthSquared() < 1e-8f) throw new CliError("child is at the joint; cannot aim");
                         cur.Normalize();
@@ -293,6 +318,53 @@ namespace hkxPoserCli
                         names.Add(ctx.Bones.Name(bone));
                     }
                     return new JObj { { "op", "set" }, { "frames", Range(from, to) }, { "bones", names } };
+                }
+
+                case "finger_limit":
+                {
+                    float maxBend = op.Has("max_bend") ? Json.AsFloat(op.Need("max_bend"), "max_bend") : 110f;
+                    float maxOff = op.Has("max_off") ? Json.AsFloat(op.Need("max_off"), "max_off") : 90f;
+                    if (maxBend <= 0f || maxBend > 180f) throw new CliError("\"max_bend\" must be 1..180");
+                    if (maxOff <= 0f || maxOff > 180f) throw new CliError("\"max_off\" must be 1..180 (180 = never reset)");
+                    string reset = op.Str("reset", "bind");
+                    int resetFrame = op.Int("reset_frame", 0);
+                    Transform[] rest = null;
+                    if (!reset.Equals("bind", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hkaAnimation source = ctx.Load(Path.Combine(baseDir, reset));
+                        AnimOps.CheckFrame(source, resetFrame, "reset_frame");
+                        rest = AnimOps.LocalPose(ctx.Skeleton, source.pose[resetFrame]);
+                    }
+                    List<HandOps.Hand> hands = Hands(ctx, anim, op);
+                    op.Frames(anim, out from, out to);
+                    var o = new JObj { { "op", "finger_limit" }, { "frames", Range(from, to) } };
+                    foreach (HandOps.Hand hand in hands)
+                    {
+                        HandOps.LimitResult r = HandOps.LimitFingers(anim, ctx.Skeleton, hand, from, to, maxBend, maxOff, rest);
+                        var limited = new JObj();
+                        foreach (var kv in r.Limited) limited[Bones.Short(kv.Key)] = Json.N(kv.Value, 1);
+                        o[hand.Side] = new JObj { { "frames_changed", r.Frames.Count }, { "limited_from_deg", limited }, { "reset", r.Reset } };
+                    }
+                    return o;
+                }
+
+                case "finger_floor":
+                {
+                    float z = op.Has("z") ? Json.AsFloat(op.Need("z"), "z") : 0f;
+                    float clearance = op.Has("clearance") ? Json.AsFloat(op.Need("clearance"), "clearance") : 0.8f;
+                    List<HandOps.Hand> hands = Hands(ctx, anim, op);
+                    op.Frames(anim, out from, out to);
+                    var o = new JObj { { "op", "finger_floor" }, { "frames", Range(from, to) } };
+                    foreach (HandOps.Hand hand in hands)
+                    {
+                        HandOps.FloorResult r = HandOps.LiftFingers(anim, ctx.Skeleton, hand, from, to, z, clearance);
+                        var h = new JObj { { "frames_changed", r.Frames.Count },
+                            { "lowest_z", new List<object> { Json.N(r.LowestBefore, 1), Json.N(r.LowestAfter, 1) } }, { "hand_turned_deg", Json.N(r.HandTurned, 1) } };
+                        if (r.WristUnder > 0)
+                            h["note"] = r.WristUnder + " frame(s) left alone: the wrist is under the floor, raise the arm first";
+                        o[hand.Side] = h;
+                    }
+                    return o;
                 }
 
                 case "copy_pose":
