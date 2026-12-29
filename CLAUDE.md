@@ -10,6 +10,8 @@ opparco/hkxPoser. Work branch: `refactor`.
 - `hkxPoser/photo/*.py` + `Core/ImagePose.cs` = photo -> pose (`image-pose`, Pose > Pose from Image); the
   SAM 3D Body model is installed separately (docs/cli.md "Pose from a photo").
 - `Core/HandOps.cs` = finger bend limits and hands on the floor (Pose > Fix Fingers, cli `finger_limit` / `finger_floor`).
+- `Core/LimbOps.cs` = two-bone IK (cli `ik`, Ctrl + left-drag on a hand / foot / elbow / knee in the viewer);
+  `Core/ContactOps.cs` = seat height and floor (Pose > Fix Contacts, cli `seat` / `floor`).
 - `tests/` round-trip test (`run-roundtrip.ps1`), manual GUI checklist.
 - `scripts/build-release.ps1` builds Release and deploys exe + cli to `D:\util\hkxPoser-sse-002`
   (refuses while the editor runs there).

@@ -22,6 +22,7 @@ namespace hkxPoser
             this.ClientSize = settings.ClientSize;
             viewer = new Viewer(settings);
             viewer.LoadAnimationEvent += viewer_LoadAnimationEvent;
+            viewer.LimbDragStarted += (s, e) => StopPlay();
 
             BuildActions();
             LoadKeymap(false);
@@ -111,6 +112,7 @@ namespace hkxPoser
             Add("Pose.PasteInbetween", "Pose", "&Paste Pose to Frame && Inbetween", K("Ctrl+V"), _ => PasteToFrameAndInbetween());
             Add("Pose.FromImage", "Pose", "Pose from I&mage...", K("Ctrl+I"), _ => PoseFromImage(null), separator: true);
             Add("Pose.FixFingers", "Pose", "&Fix Fingers...", Keys.None, _ => FixFingers());
+            Add("Pose.FixContacts", "Pose", "Fix C&ontacts...", Keys.None, _ => FixContacts());
 
             // Clip (range = Mark In .. current frame)
             Add("Clip.MarkIn", "Clip", "Mark &In", K("Ctrl+F"), _ => SetMarkIn(CurrentFrame));
@@ -294,6 +296,8 @@ namespace hkxPoser
         /// except while typing in a text box (only F-keys work there).
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (viewer.LimbDragging)
+                return true; // no undo, frame change ... in the middle of a drag
             Control focused = Control.FromHandle(msg.HWnd);
             Keys code = keyData & Keys.KeyCode;
             bool functionKey = code >= Keys.F1 && code <= Keys.F24;
@@ -514,6 +518,19 @@ namespace hkxPoser
             }
         }
 
+        /// Pose > Fix Contacts: seat height, feet and hands on the floor, one undo step on Apply.
+        void FixContacts()
+        {
+            StopPlay();
+            using (var f = new FixContactsForm(viewer, CurrentFrame))
+            {
+                PlaceBeside(f);
+                bool ok = f.ShowDialog(this) == DialogResult.OK;
+                viewer.SetCurrentPose(CurrentFrame);
+                Info(ok ? "Contacts fixed. Ctrl+Z puts them back" : "Fix contacts cancelled");
+            }
+        }
+
         /// Puts a tool window to the right of the main window (or over its right edge if the screen is full).
         void PlaceBeside(Form f)
         {
@@ -731,7 +748,7 @@ namespace hkxPoser
             }
             SetText(statusBone, boneText);
             SetText(statusStep, string.Format("Step {0}°", viewer.KeyRotationStepDeg));
-            SetText(statusInfo, DateTime.Now < infoUntil ? infoText : "");
+            SetText(statusInfo, viewer.LimbDragStatus ?? (DateTime.Now < infoUntil ? infoText : ""));
         }
 
         private void Form1_MouseDown(object sender, MouseEventArgs e)

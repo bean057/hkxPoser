@@ -163,6 +163,18 @@ namespace hkxPoserCli
             return hands;
         }
 
+        /// "ref": a sitting animation that gives the seat height and the lowest ankle; null without it.
+        static ContactOps.Seat LoadSeat(Context ctx, Op op, string baseDir)
+        {
+            string file = op.Str("ref", null);
+            return file == null ? null : ContactOps.ReadSeat(ctx.Load(Path.Combine(baseDir, file)), ctx.Skeleton);
+        }
+
+        static List<object> Pair(float before, float after)
+        {
+            return new List<object> { Json.N(before, 1), Json.N(after, 1) };
+        }
+
         static string Range(int from, int to)
         {
             return from == to ? from.ToString() : from + "-" + to;
@@ -235,25 +247,9 @@ namespace hkxPoserCli
                     {
                         float w = AnimOps.BlendWeight(f, from, to, blendIn, blendOut);
                         if (w <= 0f) continue;
-                        Transform[] world = AnimOps.WorldPose(ctx.Skeleton, AnimOps.LocalPose(ctx.Skeleton, anim.pose[f]));
-                        if (palm != null) target = HandOps.FromPalm(palm, world, palmTarget);
-                        Vector3 cur = world[child].translation - world[bone].translation;
-                        if (cur.LengthSquared() < 1e-8f) throw new CliError("child is at the joint; cannot aim");
-                        cur.Normalize();
-                        float dot = Math.Max(-1f, Math.Min(1f, Vector3.Dot(cur, target)));
-                        float angle = (float)Math.Acos(dot);
-                        if (angle < 1e-5f) continue;
-                        Vector3 axis = Vector3.Cross(cur, target);
-                        if (axis.LengthSquared() < 1e-10f) // opposite: any perpendicular axis
-                            axis = Vector3.Cross(cur, Math.Abs(cur.Z) < 0.9f ? Vector3.UnitZ : Vector3.UnitX);
-                        axis.Normalize();
-                        maxTurn = Math.Max(maxTurn, angle * w);
-                        Quaternion rw = Quaternion.RotationAxis(axis, angle * w);
-                        float s;
-                        Quaternion p = ParentWorldRotation(ctx, anim, f, bone, out s);
-                        Transform t = anim.pose[f].transforms[bone];
-                        t.rotation = Quaternion.Invert(p) * rw * p * t.rotation;
-                        t.rotation.Normalize();
+                        var frame = new PoseFrame(ctx.Skeleton, anim.pose[f]);
+                        if (palm != null) target = HandOps.FromPalm(palm, frame.World, palmTarget);
+                        maxTurn = Math.Max(maxTurn, LimbOps.AimBone(frame, bone, child, target, w));
                     }
                     return new JObj { { "op", "aim" }, { "bone", ctx.Bones.Name(bone) }, { "child", ctx.Bones.Name(child) },
                                       { "frames", Range(from, to) }, { "max_turn_deg", Json.N(maxTurn * 180f / (float)Math.PI, 1) } };
@@ -364,6 +360,108 @@ namespace hkxPoserCli
                             h["note"] = r.WristUnder + " frame(s) left alone: the wrist is under the floor, raise the arm first";
                         o[hand.Side] = h;
                     }
+                    return o;
+                }
+
+                case "ik":
+                {
+                    int bone = Track(ctx, anim, Convert.ToString(op.Need("bone")));
+                    if (!LimbOps.CanSolve(ctx.Skeleton, anim.numTransforms, bone))
+                        throw new CliError("'" + ctx.Bones.Name(bone) + "' cannot be the end of a two-bone chain (use a hand or a foot)");
+                    int mid = ctx.Skeleton.parentIndices[bone], root = ctx.Skeleton.parentIndices[mid];
+                    object spec = op.Need("target");
+                    int near = -1;
+                    Vector3 at;
+                    if (spec is object[]) at = Json.AsVector3(spec, "target");
+                    else
+                    {
+                        var t = Json.AsObject(spec, "target");
+                        foreach (string k in t.Keys)
+                            if (k != "bone" && k != "offset") throw new CliError("target: unknown key \"" + k + "\" (use bone, offset)");
+                        if (!t.ContainsKey("bone")) throw new CliError("\"target\" must be [x, y, z] or { \"bone\", \"offset\" }");
+                        near = ctx.Bones.Find(Convert.ToString(t["bone"]));
+                        for (int i = near; i >= 0; i = ctx.Skeleton.parentIndices[i])
+                            if (i == root) throw new CliError("target bone " + ctx.Bones.Name(near) + " moves with the limb itself");
+                        at = t.ContainsKey("offset") ? Json.AsVector3(t["offset"], "offset") : Vector3.Zero;
+                    }
+                    Vector3? pole = op.Has("pole") ? Json.AsVector3(op.Need("pole"), "pole") : (Vector3?)null;
+                    if (pole.HasValue && pole.Value.LengthSquared() < 1e-8f) throw new CliError("\"pole\" must not be zero");
+                    float weight = op.Has("weight") ? Json.AsFloat(op.Need("weight"), "weight") : 1f;
+                    if (weight < 0f || weight > 1f) throw new CliError("\"weight\" must be 0..1");
+                    bool keep = op.Bool("keep_rotation", true);
+                    op.Frames(anim, out from, out to);
+                    int blendIn = op.Int("blend_in", 0), blendOut = op.Int("blend_out", 0);
+                    int missed = 0;
+                    float error = 0f, moved = 0f;
+                    for (int f = from; f <= to; f++)
+                    {
+                        float w = AnimOps.BlendWeight(f, from, to, blendIn, blendOut) * weight;
+                        if (w <= 0f) continue;
+                        var frame = new PoseFrame(ctx.Skeleton, anim.pose[f]);
+                        Vector3 goal = near < 0 ? at : frame.Joint(near) + at;
+                        LimbOps.IkResult r = LimbOps.Solve(frame, bone, Vector3.Lerp(frame.Joint(bone), goal, w), pole, keep);
+                        if (!r.Reached) missed++;
+                        error = Math.Max(error, r.Error);
+                        moved = Math.Max(moved, r.Moved);
+                    }
+                    var o = new JObj { { "op", "ik" }, { "bone", ctx.Bones.Name(bone) }, { "frames", Range(from, to) },
+                        { "reached", missed == 0 }, { "error", Json.N(error, 2) }, { "max_moved", Json.N(moved, 1) } };
+                    if (missed > 0)
+                        o["note"] = missed + " frame(s) out of reach: the limb is stretched toward the target (or folded, when it is too near)";
+                    return o;
+                }
+
+                case "seat":
+                {
+                    ContactOps.Seat seat = LoadSeat(ctx, op, baseDir);
+                    if (seat == null) throw new CliError("\"ref\" is required (a sitting animation)");
+                    float tol = op.Has("thigh_tol") ? Json.AsFloat(op.Need("thigh_tol"), "thigh_tol") : 5f;
+                    if (tol < 0f) throw new CliError("\"thigh_tol\" must not be negative");
+                    bool thighs = op.Bool("thighs", true);
+                    op.Frames(anim, out from, out to);
+                    ContactOps.SeatResult r = ContactOps.SitOn(anim, ctx.Skeleton, from, to, seat, thighs, tol);
+                    var o = new JObj { { "op", "seat" }, { "frames", Range(from, to) }, { "ref_kind", seat.Kind },
+                        { "pelvis_z", Pair(r.PelvisBefore, r.PelvisAfter) }, { "moved_by", Json.N(r.MovedBy, 1) } };
+                    foreach (ContactOps.ThighResult t in r.Thighs)
+                        o[t.Side + " thigh"] = new JObj { { "pitch_deg", Pair(t.PitchBefore, t.PitchAfter) }, { "ref_pitch_deg", Json.N(t.RefPitch, 1) } };
+                    if (seat.Kind == "standing")
+                        o["note"] = "the reference is not sitting (pelvis at " + seat.Pelvis.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "): nothing was changed";
+                    return o;
+                }
+
+                case "floor":
+                {
+                    ContactOps.Seat seat = LoadSeat(ctx, op, baseDir);
+                    var s = new ContactOps.FloorSettings { Reference = seat };
+                    if (op.Has("z")) s.Z = Json.AsFloat(op.Need("z"), "z");
+                    if (op.Has("hand")) s.Hand = Json.AsFloat(op.Need("hand"), "hand");
+                    object ankle = op.Raw("ankle");
+                    if (ankle is string)
+                    {
+                        string how = ((string)ankle).ToLowerInvariant();
+                        if (how != "ref" && how != "sole") throw new CliError("\"ankle\" must be a height, \"ref\" or \"sole\"");
+                        if (how == "ref" && seat == null) throw new CliError("\"ankle\": \"ref\" needs \"ref\"");
+                        if (how == "ref") s.Ankle = seat.Ankle;
+                    }
+                    else if (ankle != null) s.Ankle = Json.AsFloat(ankle, "ankle");
+                    else if (seat != null) s.Ankle = seat.Ankle;
+                    s.RaiseBody = op.Bool("raise_body", false);
+                    op.Frames(anim, out from, out to);
+                    ContactOps.FloorResult r = ContactOps.Floor(anim, ctx.Skeleton, from, to, s);
+                    var o = new JObj { { "op", "floor" }, { "frames", Range(from, to) }, { "kind", r.Kind } };
+                    if (r.BodyRaised > 0f) o["body_raised"] = Json.N(r.BodyRaised, 1);
+                    bool any = r.BodyRaised > 0f;
+                    foreach (ContactOps.LimbResult l in r.Limbs)
+                    {
+                        if (l.Frames == 0 && l.Note == null) continue;
+                        any = true;
+                        var j = new JObj { { "frames_changed", l.Frames } };
+                        if (l.Frames > 0) j["lowest_z"] = Pair(l.LowestBefore, l.LowestAfter);
+                        if (l.Note != null) j["note"] = l.Note;
+                        o[l.Name] = j;
+                    }
+                    if (r.Note != null) o["note"] = r.Note;
+                    else if (!any) o["note"] = "nothing under the floor";
                     return o;
                 }
 
@@ -540,7 +638,7 @@ namespace hkxPoserCli
                 }
 
                 default:
-                    throw new CliError("unknown op (rotate, aim, move, set, copy_pose, additive, crossfade, mirror, loop, speed, tween, delete, insert, duration)");
+                    throw new CliError("unknown op (rotate, aim, ik, seat, floor, finger_limit, finger_floor, move, set, copy_pose, additive, crossfade, mirror, loop, speed, tween, delete, insert, duration)");
             }
         }
 

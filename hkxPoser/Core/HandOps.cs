@@ -72,23 +72,10 @@ namespace hkxPoser
 
         // ------------------------------------------------------------------ helpers
 
-        /// One frame being edited: local transforms of the pose and the world pose that follows from them.
-        class Frame
+        /// One frame being edited, with the finger bone directions.
+        class Frame : PoseFrame
         {
-            readonly hkaSkeleton skeleton;
-            readonly hkaPose pose;
-            public Transform[] World;
-
-            public Frame(hkaSkeleton skeleton, hkaPose pose)
-            {
-                this.skeleton = skeleton;
-                this.pose = pose;
-                Update();
-            }
-
-            public void Update() { World = AnimOps.WorldPose(skeleton, AnimOps.LocalPose(skeleton, pose)); }
-
-            public Vector3 Joint(int bone) { return World[bone].translation; }
+            public Frame(hkaSkeleton skeleton, hkaPose pose) : base(skeleton, pose) { }
 
             /// Far end of finger bone j: the next joint; for the last bone, straight on as in the
             /// skeleton's reference pose.
@@ -96,47 +83,17 @@ namespace hkxPoser
             {
                 if (j < 2)
                     return Joint(finger[j + 1]);
-                Transform rest = skeleton.referencePose[finger[2]];
+                Transform rest = Skeleton.referencePose[finger[2]];
                 Vector3 dir = Vector3.Transform(rest.translation * TipLength, Quaternion.Invert(rest.rotation));
                 return Joint(finger[2]) + Vector3.Transform(dir, World[finger[2]].rotation) * World[finger[2]].scale;
             }
 
             public Vector3 Direction(int[] finger, int j) { return Vector3.Normalize(End(finger, j) - Joint(finger[j])); }
-
-            /// Turns a bone by the world rotation that takes direction `cur` to `target`.
-            public void Turn(int bone, Vector3 cur, Vector3 target)
-            {
-                float dot = Math.Max(-1f, Math.Min(1f, Vector3.Dot(cur, target)));
-                Vector3 axis = Vector3.Cross(cur, target);
-                if (axis.LengthSquared() < 1e-10f)
-                    return;
-                axis.Normalize();
-                Turn(bone, axis, (float)Math.Acos(dot));
-            }
-
-            public void Turn(int bone, Vector3 axis, float angle)
-            {
-                Quaternion p = World[skeleton.parentIndices[bone]].rotation;
-                Transform t = pose.transforms[bone];
-                t.rotation = Quaternion.Normalize(Quaternion.Invert(p) * Quaternion.RotationAxis(axis, angle) * p * t.rotation);
-                Update();
-            }
         }
 
         static float AngleDeg(Vector3 a, Vector3 b)
         {
             return (float)Math.Acos(Math.Max(-1f, Math.Min(1f, Vector3.Dot(a, b)))) * ToDeg;
-        }
-
-        /// Direction from `start` whose end, `length` away, is at height z (or as near as it gets),
-        /// keeping the horizontal heading.
-        static Vector3 ToHeight(Vector3 start, float length, float z, Vector3 heading)
-        {
-            float dz = Math.Max(-length, Math.Min(length, z - start.Z));
-            float r = (float)Math.Sqrt(Math.Max(0f, length * length - dz * dz));
-            heading.Z = 0f;
-            heading.Normalize();
-            return Vector3.Normalize(new Vector3(heading.X * r, heading.Y * r, dz));
         }
 
         // ------------------------------------------------------------------ bend limits
@@ -256,7 +213,7 @@ namespace hkxPoser
                             Vector3 heading = Math.Abs(cur.Z) < 0.97f ? cur : frame.Joint(hand.Knuckle(2)) - frame.Joint(hand.Bone);
                             if (new Vector2(heading.X, heading.Y).LengthSquared() < 1e-6f)
                                 heading = Vector3.UnitY;
-                            frame.Turn(finger[j], cur, ToHeight(start, length, min, heading));
+                            frame.Turn(finger[j], cur, LimbOps.ToHeight(start, length, min, heading));
                         }
                     result.Frames.Add(f);
                     lowest = Lowest(frame, hand);

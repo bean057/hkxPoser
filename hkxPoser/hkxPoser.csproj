@@ -107,6 +107,8 @@
     <Compile Include="Core\AnimOps.cs" />
     <Compile Include="Core\HavokTools.cs" />
     <Compile Include="Core\HandOps.cs" />
+    <Compile Include="Core\LimbOps.cs" />
+    <Compile Include="Core\ContactOps.cs" />
     <Compile Include="Core\ImagePose.cs" />
     <Compile Include="Core\BsaArchive.cs" />
     <Compile Include="Core\StaticNif.cs" />
@@ -116,6 +118,9 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="AdditiveLayerForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="FixContactsForm.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="FixFingersForm.cs">

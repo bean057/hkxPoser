@@ -58,5 +58,11 @@ Menu names below are the stage-1 layout (File/Edit/Pose/Clip/Layer/Bone/View/Hel
 | 44 | Pose > Fix Fingers on an animation with a hand through the floor | The hand lies on the floor in the preview; the status names what was changed per hand |
 | 45 | Change bend, floor height, hands, Only frame N; Apply, Ctrl+Z, Ctrl+Y | Preview follows; one undo step, bone offsets come back with undo |
 | 46 | Cancel | Animation and offsets as before |
+| 47 | Ctrl + left-drag a hand, then a foot | The joint follows the mouse, arm / leg bends naturally, hand / foot keeps its direction, camera does not turn; status bar says "Out of reach" when it is; Ctrl+Z takes back the whole drag |
+| 48 | Ctrl + left-drag an elbow / a knee | It swings around, the hand / foot stays |
+| 49 | Ctrl + left-drag an empty spot; plain left-drag on a hand | Camera turns as before; the bone is selected as before |
+| 50 | Ctrl-drag a hand while playing | Playback stops, the shown frame is edited |
+| 51 | Pose > Fix Contacts on a pose sitting too low; Browse to a chair idle | Body at the seat height, thighs lifted, feet on the floor in the preview; status names what was changed |
+| 52 | Change floor height, wrist height, ankles, raise the body, Only frame N; Apply, Ctrl+Z, Ctrl+Y; then Cancel | Preview follows; one undo step; Cancel leaves everything as before |
 
 Clipboard files: `<exe folder>\tmp\pose_temp.dat`, `<exe folder>\tmp\anime_temp.dat`. Keymap: `<exe folder>\keymap.xml`.

@@ -40,15 +40,15 @@ namespace hkxPoser
         /// マウスボタンを押したときに実行するハンドラ
         protected void form_OnMouseDown(object sender, MouseEventArgs e)
         {
-            switch (e.Button)
-            {
-                case MouseButtons.Left:
-                    SelectBone();
-                    break;
-            }
-
             lastScreenPoint.X = e.X;
             lastScreenPoint.Y = e.Y;
+
+            if (e.Button == MouseButtons.Left && !LimbDragging)
+            {
+                bool ctrl = (Control.ModifierKeys & Keys.Control) != 0;
+                if (!(ctrl && BeginLimbDrag(e.X, e.Y)))
+                    SelectBone();
+            }
         }
 
         /// マウスを移動したときに実行するハンドラ
@@ -56,6 +56,17 @@ namespace hkxPoser
         {
             int dx = e.X - lastScreenPoint.X;
             int dy = e.Y - lastScreenPoint.Y;
+
+            if (LimbDragging)
+            {
+                if ((e.Button & MouseButtons.Left) != 0)
+                    DragLimb(e.X, e.Y);
+                else
+                    EndLimbDrag(); // the button went up somewhere else
+                lastScreenPoint.X = e.X;
+                lastScreenPoint.Y = e.Y;
+                return;
+            }
 
             switch (e.Button)
             {
@@ -74,14 +85,22 @@ namespace hkxPoser
             lastScreenPoint.Y = e.Y;
         }
 
+        protected void form_OnMouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+                EndLimbDrag();
+        }
+
         public void AttachMouseEventHandler(Control control)
         {
+            control.MouseUp += new MouseEventHandler(form_OnMouseUp);
             control.MouseDown += new MouseEventHandler(form_OnMouseDown);
             control.MouseMove += new MouseEventHandler(form_OnMouseMove);
         }
 
         public void DetachMouseEventHandler(Control control)
         {
+            control.MouseUp -= new MouseEventHandler(form_OnMouseUp);
             control.MouseMove -= new MouseEventHandler(form_OnMouseMove);
             control.MouseDown -= new MouseEventHandler(form_OnMouseDown);
         }
@@ -727,6 +746,116 @@ namespace hkxPoser
                 command_man.Execute(bone_command);
 
             bone_command = null;
+        }
+
+        // ------------------------------------------------------------------
+        // Ctrl + left drag on a joint: two-bone IK (LimbOps.Solve)
+        // ------------------------------------------------------------------
+
+        /// A hand / foot being dragged (its arm / leg follows), or an elbow / knee (it swings around
+        /// while the hand / foot stays).
+        class LimbDrag
+        {
+            public int Root, Mid, End;
+            public bool Swing;                  // the elbow / knee is dragged
+            public Transform[] Local, Patches;  // the pose at the start, with offsets, and the offsets
+            public Vector3 EndStart;
+            public Vector3 Screen;              // dragged joint on the screen (x, y, depth) at the start
+            public float MouseX, MouseY;
+            public PatchSnapshotCommand Command;
+        }
+
+        LimbDrag limbDrag;
+
+        public bool LimbDragging { get { return limbDrag != null; } }
+        /// What the drag does, for the status bar (null = no drag).
+        public string LimbDragStatus { get; private set; }
+        /// Raised when a drag starts (the editor stops playing).
+        public event EventHandler LimbDragStarted;
+
+        static readonly string[] LimbEnds = { "NPC L Hand [LHnd]", "NPC R Hand [RHnd]", "NPC L Foot [Lft ]", "NPC R Foot [Rft ]" };
+
+        /// Starts dragging the hand, foot, elbow or knee at this point of the view. False if there is none.
+        public bool BeginLimbDrag(float x, float y)
+        {
+            const float reach = 9f; // pixels
+            var drag = new LimbDrag();
+            int joint = -1;
+            float nearest = reach * reach;
+            foreach (string name in LimbEnds)
+            {
+                int end = Array.FindIndex(skeleton.bones, b => b.name == name);
+                if (!LimbOps.CanSolve(skeleton, Math.Min(anim.numTransforms, skeleton.bones.Length), end))
+                    continue;
+                int mid = skeleton.parentIndices[end];
+                foreach (int i in new[] { end, mid })
+                {
+                    Vector3 p = GetBonePositionOnScreen(skeleton.bones[i]);
+                    float d = (p.X - x) * (p.X - x) + (p.Y - y) * (p.Y - y);
+                    if (d >= nearest)
+                        continue;
+                    nearest = d;
+                    joint = i;
+                    drag.Screen = p;
+                    drag.End = end;
+                    drag.Mid = mid;
+                    drag.Root = skeleton.parentIndices[mid];
+                    drag.Swing = i == mid;
+                }
+            }
+            if (joint < 0)
+                return false;
+
+            LimbDragStarted?.Invoke(this, EventArgs.Empty);
+            EndBoneCommand();
+            selected_bone = skeleton.bones[joint];
+            drag.MouseX = x;
+            drag.MouseY = y;
+            drag.Patches = Array.ConvertAll(skeleton.bones, b => new Transform(b.patch));
+            drag.Local = Array.ConvertAll(skeleton.bones, b => Transform.Compose(b.local, b.patch));
+            drag.EndStart = skeleton.bones[drag.End].GetWorldCoordinate().translation;
+            drag.Command = new PatchSnapshotCommand(skeleton);
+            limbDrag = drag;
+            LimbDragStatus = drag.Swing ? "Swinging the joint" : "Dragging the limb (IK)";
+            return true;
+        }
+
+        /// Moves the dragged joint to this point of the view, at the depth it had.
+        public void DragLimb(float x, float y)
+        {
+            LimbDrag drag = limbDrag;
+            if (drag == null)
+                return;
+            Vector3 target = Vector3.TransformCoordinate(
+                new Vector3(drag.Screen.X + x - drag.MouseX, drag.Screen.Y + y - drag.MouseY, drag.Screen.Z),
+                Matrix.Invert(world_to_screen));
+
+            // always from the pose at the start: the result depends on where the mouse is, not on its path
+            var frame = new PoseFrame(skeleton, Array.ConvertAll(drag.Local, t => new Transform(t)));
+            LimbOps.IkResult r;
+            if (drag.Swing)
+            {
+                Vector3 pole = target - frame.Joint(drag.Root);
+                if (pole.LengthSquared() < 1e-6f)
+                    return;
+                r = LimbOps.Solve(frame, drag.End, drag.EndStart, pole, true);
+            }
+            else
+                r = LimbOps.Solve(frame, drag.End, target, null, true);
+            foreach (int i in new[] { drag.Root, drag.Mid, drag.End })
+                skeleton.bones[i].patch = Transform.SolvePatch(skeleton.bones[i].local, drag.Patches[i], frame.Local[i].translation, frame.Local[i].rotation);
+            LimbDragStatus = drag.Swing ? "Swinging the joint"
+                : r.Reached ? "Dragging the limb (IK)" : "Out of reach";
+        }
+
+        /// Ends the drag: one undo step.
+        public void EndLimbDrag()
+        {
+            if (limbDrag == null)
+                return;
+            command_man.Execute(limbDrag.Command);
+            limbDrag = null;
+            LimbDragStatus = null;
         }
 
         /// 選択boneを指定軸方向に移動します。
